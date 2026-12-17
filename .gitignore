@@ -1,5 +1,7 @@
 node_modules
-dist
+# The Vite build output. NOT the root dist/, which holds the generated
+# apps.json bundle that the installers fetch from raw.githubusercontent.
+website/dist
 .DS_Store
 .env*
 __pycache__/

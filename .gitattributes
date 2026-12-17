@@ -1,0 +1,8 @@
+# Shell scripts and manifests must stay LF. They are fetched straight from
+# raw.githubusercontent and piped into bash on Linux, where a CR breaks the
+# shebang and every heredoc. Windows clones must not convert them.
+*.sh    text eol=lf
+*.py    text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.json  text eol=lf

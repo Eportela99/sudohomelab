@@ -1,0 +1,125 @@
+# PILOT 1 of 3 - the common path.
+# Proves: official apt repo -> native LXC, compose for TrueNAS, GPU device passthrough,
+#         and an app that shares the common media tree with the rest of the catalog.
+id: jellyfin
+name: Jellyfin
+tagline: Free media server with apps on every device.
+description: >-
+  Jellyfin streams your movies, shows, music and live TV to phones, tablets, smart TVs and
+  consoles. It is fully free software with no accounts, no subscription and no telemetry, and it
+  reads the same library folders the rest of the Media Stack writes to.
+category: media
+aliases: [emby-fork, jellyfin-server]
+icon: jellyfin
+website: https://jellyfin.org
+docs: https://jellyfin.org/docs/
+source: https://github.com/jellyfin/jellyfin
+license: GPL-2.0-only
+tags: [streaming, transcoding, foss, dlna]
+
+# ── Discovery (chatbot) ──────────────────────────────────────────────────────
+replaces: "Netflix, Plex Pass, Emby Premiere"
+good_for:
+  - "streaming your own movies and shows to smart TVs"
+  - "sharing a library with family, each with their own profile"
+  - "watching without any subscription or account"
+alternatives: [plex, emby]
+pairs_well_with: [sonarr, radarr, prowlarr, qbittorrent, seerr, bazarr]
+part_of_stack: media
+
+# ── Resources ────────────────────────────────────────────────────────────────
+resources:
+  cores: 2
+  ram_mb: 2048
+  disk_gb: 8          # the app only. Libraries live on the shared media tree.
+needs:
+  gpu: optional       # hardware transcoding. Software transcoding works without it.
+  static_ip: false
+  host_network: false
+  privileged: false
+  devices:
+    - path: /dev/dri
+      when: gpu       # only passed through when a GPU was detected or asked for
+      description: Intel QuickSync / AMD VAAPI render node
+
+# ── Ports ────────────────────────────────────────────────────────────────────
+ports:
+  - { var: JELLYFIN_PORT,       default: 8096, label: Web UI,          protocol: tcp, remappable: true,  expose: true }
+  - { var: JELLYFIN_HTTPS_PORT, default: 8920, label: Web UI (HTTPS),  protocol: tcp, remappable: true,  expose: false }
+  - { var: JELLYFIN_DISCOVERY,  default: 7359, label: Client discovery, protocol: udp, remappable: false, expose: false }
+  - { var: JELLYFIN_DLNA,       default: 1900, label: DLNA,            protocol: udp, remappable: false, expose: false }
+
+# 7359/udp and 1900/udp cannot move - clients broadcast to those fixed numbers.
+# They are expose:false so the proxy never tries to publish them, and remappable:false
+# so a conflict is reported instead of silently shifted.
+
+# ── Data ─────────────────────────────────────────────────────────────────────
+volumes:
+  - { path: /config, dir: config, description: "Database, users, metadata and artwork" }
+  - { path: /cache,  dir: cache,  description: "Transcode scratch and image cache. Safe to delete." }
+  - { path: /media,  shared: true, description: "The shared library tree (Movies, TV_Shows, Music) - mounts /srv/media itself" }
+
+env:
+  - { key: TZ,   from: detect_tz }
+  - { key: PUID, value: "1000" }
+  - { key: PGID, value: "1000" }
+
+# ── Install ──────────────────────────────────────────────────────────────────
+install:
+  native:
+    supported: true
+    method: apt-repo
+    key:  https://repo.jellyfin.org/jellyfin_team.gpg.key
+    # %DISTRO% = debian|ubuntu, %CODENAME% = this machine's release. Jellyfin
+    # publishes per-distro suites (ubuntu/resolute, debian/trixie), and mixing
+    # them breaks: Debian's ffmpeg build wants libbluray2, which Ubuntu lacks.
+    list: "deb [signed-by=%KEY%] https://repo.jellyfin.org/%DISTRO% %CODENAME% main"
+    fallback_codename: noble   # used only if this release has no build yet
+    packages: [jellyfin]        # metapackage: jellyfin-server + jellyfin-web + jellyfin-ffmpeg
+    service: jellyfin
+    user: jellyfin              # created by the package
+    data_dirs:
+      config: /etc/jellyfin
+      data:   /var/lib/jellyfin
+      cache:  /var/cache/jellyfin
+      log:    /var/log/jellyfin
+    post_install_cmd:
+      # the package user must be able to read the shared media tree
+      - "usermod -aG %MEDIA_GROUP% jellyfin"
+      # render node access for QuickSync/VAAPI, only when a GPU is present
+      - { cmd: "usermod -aG render,video jellyfin", when: gpu }
+
+  compose:
+    image: jellyfin/jellyfin:latest
+
+# ── Lifecycle ────────────────────────────────────────────────────────────────
+health:
+  type: http
+  path: /health
+  port_var: JELLYFIN_PORT
+  expect_body: "Healthy"
+  timeout: 120          # first boot builds the database
+
+first_login: >-
+  Open the web UI and run the setup wizard: pick a language, create the admin account, then add
+  your libraries. There is no default password - the first account you make is the admin.
+
+post_install:
+  - "Add libraries pointing at /media/Movies and /media/TV_Shows."
+  - "Dashboard > Playback > enable hardware acceleration if a GPU was passed through."
+  - "Install the Jellyfin app on your TV, then sign in with the server address shown above."
+
+uninstall:
+  keep:  "Removes Jellyfin and leaves its database, users and your media in place."
+  purge: "Removes Jellyfin and deletes its database, users and watch history. Your media files are never touched."
+  safe:  "Nothing else in the catalog depends on Jellyfin."
+
+backup:
+  paths: [config]       # cache/ is disposable, media/ is far too large and backed up separately
+
+# ── Status (written by the smoke-test harness, not by hand) ──────────────────
+status: planned
+tested:
+  linux: null
+  proxmox: null
+  truenas: null

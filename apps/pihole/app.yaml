@@ -1,0 +1,131 @@
+# PILOT 3 of 3 - the awkward path.
+# Proves: native is the PRIMARY method (not the fallback), a pre_install hook that must free a
+#         port before the install can run, remappable:false on a port that genuinely cannot move,
+#         static_ip enforcement, and an app whose broken install takes the whole network with it.
+id: pihole
+name: Pi-hole
+tagline: Network-wide ad blocking for every device on your LAN.
+description: >-
+  Pi-hole is a DNS server that refuses to resolve known ad and tracker domains, so ads disappear on
+  every device on the network at once - phones, TVs, consoles and apps - without installing
+  anything on them. Point your router at it and you are done.
+category: network
+aliases: [pi-hole, piehole, dns-adblock]
+icon: pi-hole
+website: https://pi-hole.net
+docs: https://docs.pi-hole.net
+source: https://github.com/pi-hole/pi-hole
+license: EUPL-1.2
+tags: [dns, adblock, dhcp, network]
+
+# ── Discovery (chatbot) ──────────────────────────────────────────────────────
+replaces: "per-device ad blockers, browser extensions"
+good_for:
+  - "blocking ads on smart TVs and phone apps, where extensions cannot reach"
+  - "seeing what your devices actually talk to"
+  - "giving your apps names like jellyfin.home instead of IP addresses"
+alternatives: [adguard-home, technitium, blocky]
+pairs_well_with: [unbound, nginx-proxy-manager]
+part_of_stack: network
+
+# ── Resources ────────────────────────────────────────────────────────────────
+# Genuinely tiny. Runs happily on a Pi Zero. The static IP is the real requirement.
+resources:
+  cores: 1
+  ram_mb: 512
+  disk_gb: 4
+needs:
+  gpu: none
+  static_ip: true      # every device on the LAN uses this as its DNS server.
+                       # DHCP moves it -> the whole network loses DNS. Non-negotiable.
+  host_network: false
+  privileged: false
+
+# ── Ports ────────────────────────────────────────────────────────────────────
+ports:
+  - { var: PIHOLE_DNS_PORT, default: 53,   label: DNS,      protocol: tcp, remappable: false, expose: true }
+  - { var: PIHOLE_DNS_UDP,  default: 53,   label: DNS,      protocol: udp, remappable: false, expose: true }
+  - { var: PIHOLE_WEB_PORT, default: 8080, label: Admin UI, protocol: tcp, remappable: true,  expose: true }
+
+# Port 53 CANNOT move - that is the whole point of a DNS server; clients will only ask on 53.
+# The admin UI defaults to 8080 rather than Pi-hole v6's own default of 80, so it does not
+# collide with a reverse proxy, CasaOS or anything else that wants 80 on a shared host.
+
+# ── Data ─────────────────────────────────────────────────────────────────────
+volumes:
+  - { path: /etc/pihole,     dir: config, description: "Settings, blocklists, local DNS records" }
+  - { path: /etc/dnsmasq.d,  dir: dnsmasq, description: "Extra DNS config (static leases, custom records)" }
+
+env:
+  - { key: TZ, from: detect_tz }
+  - { key: FTLCONF_webserver_api_password, prompt: "Admin UI password", secret: true, required: true }
+  - { key: FTLCONF_dns_listeningMode, value: "all" }
+
+# ── Install ──────────────────────────────────────────────────────────────────
+install:
+  native:
+    supported: true
+    # Native is Pi-hole's OWN primary install method - the Docker image is the alternative here,
+    # which is the reverse of most of the catalog.
+    method: script
+    url: https://install.pi-hole.net
+    args: ["--unattended"]
+    pin: checksum        # the engine records the installer's hash and warns if upstream changed
+    service: pihole-FTL
+    data_dirs:
+      config:  /etc/pihole
+      dnsmasq: /etc/dnsmasq.d
+      log:     /var/log/pihole
+
+    pre_install:
+      # systemd-resolved holds port 53 on a stock Debian/Ubuntu. This must happen BEFORE the
+      # installer runs or it fails. The engine already has this logic in the DNS stack script:
+      # it disables only the DNS stub listener and keeps the host itself resolving.
+      - free_port_53
+      - require_static_ip
+
+    post_install_cmd:
+      - "pihole setpassword %FTLCONF_webserver_api_password%"
+
+    verify:
+      # TODO(pilot): Pi-hole v6 moved configuration from setupVars.conf to pihole.toml and
+      # replaced the old web server with its own embedded one. Confirm on the test LXC that
+      # --unattended + FTLCONF_* env vars is still the supported unattended path on v6,
+      # and that the admin port is settable before first boot rather than after.
+      - "pihole status"
+      - "dig @127.0.0.1 doubleclick.net +short"   # should return 0.0.0.0 / NXDOMAIN
+
+  compose:
+    image: pihole/pihole:latest
+
+# ── Lifecycle ────────────────────────────────────────────────────────────────
+health:
+  type: cmd
+  cmd: "dig @127.0.0.1 -p %PIHOLE_DNS_PORT% pi.hole +short"
+  timeout: 60
+  # An HTTP check on the admin UI is not enough: the UI can be up while DNS is dead,
+  # which is the exact failure that takes the network down.
+
+first_login: >-
+  Open the admin UI and sign in with the password you set during install. Then point your router's
+  DNS at this server's address so every device starts using it.
+
+post_install:
+  - "Set your router's DNS to this server's IP. Until you do, nothing is being blocked."
+  - "Leave a second DNS server OFF, or devices will quietly bypass Pi-hole when it is busy."
+  - "Add Unbound next if you want lookups to stay private as well as ad-free."
+
+uninstall:
+  keep:  "Removes Pi-hole and gives port 53 back to the system. Keeps your settings, blocklists and local DNS records."
+  purge: "Removes Pi-hole and deletes its settings, blocklists, local DNS records and query history."
+  safe:  "Point your router's DNS somewhere else FIRST, or the network loses DNS the moment this stops."
+
+backup:
+  paths: [config, dnsmasq]
+
+# ── Status ───────────────────────────────────────────────────────────────────
+status: planned
+tested:
+  linux: null
+  proxmox: null
+  truenas: null

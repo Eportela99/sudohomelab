@@ -1,0 +1,8 @@
+# Presentation only. Apps declare which category they are in, not the other way round,
+# so moving an app between categories never means moving a folder.
+id: network
+name: Network, DNS & Proxy
+tagline: Block ads network-wide and give every app a clean name.
+accent: "#53c7a4"
+glyph: "🌐"
+order: 50

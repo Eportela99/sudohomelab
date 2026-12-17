@@ -1,0 +1,183 @@
+2FAuth	Productivity	A web app to manage your Two-Factor Authentication (2FA) accounts and generate their security codes
+ActualBudget	Finance	Privacy-first finance app with envelope budgeting and multi-device sync.
+AdGuardHome	Networking	Network-wide ad and tracker blocking
+Adminer	Developer	Database management in a single PHP file
+AlbyHub	Finance	Self-custodial Bitcoin Lightning wallet with integrated node and app connections.
+Alist	Productivity	Mount your cloud drive on your home NAS
+Alist-Sync	Productivity	An Alist storage synchronization tool based on the Web interface.
+Anaconda3	AI	Your machine learning Env work with Jupyter Lab
+AnythingLLM	AI	The all-in-one AI application.
+ArchiveBox	Productivity	Self-hosted internet archiving solution
+Audiobookshelf	Media	Audiobookshelf is a self-hosted audiobook and podcast server.
+Autobrr	Media	Modern, easy to use download automation for torrents and usenet.
+Bazarr	Media	Letter generators for Sonarr and Radarr
+BeaverHabitTracker	Productivity	A self-hosted, goal-free habit tracking tool.
+BentoPDF	Productivity	Privacy-first, self-hosted PDF toolkit
+Blinko	Productivity	
+Calibre-web	Media	Web app for browsing, reading and downloading eBooks stored in a Calibre database
+ChatGPT-Next-Web	AI	A well-designed cross-platform ChatGPT UI.
+ChatbotUI	AI	Open source chat UI for AI models
+CloudBeaver	Developer	Cloud Database Manager.
+Cloudflared	Networking	A tunneling daemon by Cloudflare that safely exposes your web servers into the internet.
+Clumoove	Productivity	Self-hosted cloud data migration & sync manager
+ConvertX	Productivity	A versatile file conversion tool that supports multiple formats.
+CopyParty	Productivity	A simple, private file server.
+Crafty	Media	Take control of your Minecraft servers.
+DDNS-Updater	Networking	Simple and easy to use DDNS
+Databag	Social	Messenger for the Decentralized Web
+Ddns-go	Networking	Simple and easy to use DDNS
+DeepSeek-OCR_Nvidia	AI	Powerful OCR powered by DeepSeek AI
+DeepSeekHarness	AI	DeepSeek Harness “Everything is a Plugin“.
+Deluge	Media	A lightweight and free BitTorrent client.
+Dify	AI	LLM App Development Platform
+Docmost	Productivity	A modern wiki and knowledge base for teams
+Downtify	Media	Download Spotify music with album art and metadata
+DuckDNS	Networking	Dynamic DNS for your domain, supporting both IPv4 and IPv6
+Duplicati	Productivity	Store securely encrypted backups in the cloud!
+ESPHome	Home	Home Automation systems
+Emby	Media	Emby brings together your personal videos, music, photos, and live television.
+Emby_Nvidia	Media	TAKE YOUR MEDIA ANYWHERE WITH EMBY
+Embystat	Media	Calculate all kinds of statistics from your (local) Emby or Jellyfin server
+EmulatorJS	Media	Unlock the power of emulation with EmulatorJS – Explore, experiment, and innovate across diverse operating systems and device environments.
+Etherpad	Productivity	Real-time collaborative document editor
+Excalidraw	Productivity	Virtual whiteboard for sketching hand-drawn like diagrams
+FileFlows	Media	File processing made easy!
+Filedrop	Productivity	FileDrop is a free, open source file sharing service
+Firefly	Networking	Firefly, the easiest using of WireGuard VPN server, plus version of wg-easy.
+FlareSolverr	Networking	
+FlowiseAi	AI	An open source generative AI development platform for building AI Agents and LLM workflows
+FreshRSS	Productivity	A free, self-hostable news aggregator…
+Frigate	Home	Monitor your security cameras with locally processed AI
+Gateway-go	Networking	A third-party client for casaos and zimaOS, remote access management interface, remote access to installed applications.
+Gitea	Developer	Self-hosted software development service
+Glances	Productivity	Cross-platform monitoring tool.
+Gopeed	Media	Open source, lightweight, native, supports (HTTP, BitTorrent, Magnet, etc.) for downloading.
+Grafana	Developer	|
+HFS	Productivity	Share files through your browser
+Handbrake	Media	Liberate your videos and unleash infinite possibilities.
+Hermes	AI	A self-improving AI agent with memory, skills, messaging, and a web dashboard.
+HoloPlay	Media	A web app to listen Youtube audio source.
+HomeAssistant	Home	Open source home automation that puts local control and privacy first.
+Homebridge	Home	
+Hugo	Developer	The world's fastest framework for building websites
+Immich	Media	Self-hosted media management solution
+Index-TTS	AI	An Industrial-Level Controllable and Efficient Zero-Shot Text-To-Speech System
+Index-TTS_Nvidia	AI	An Industrial-Level Controllable and Efficient Zero-Shot Text-To-Speech System
+JDownloader2	Media	Free & open-source download management tool
+Jackett	Media	Jackett works as a proxy server
+Jellyfin	Media	The personal Media System
+Jellyfin_Nvidia	Media	The personal Media System
+Jellyseerr	Media	Jellyseerr is a free and open source software application for managing requests for your media library.
+Jenkin	Developer	Jenkins Continuous Integration and Delivery server.
+Karakeep	Productivity	The Bookmark Everything App
+Kavita	Media	Kavita is a free and open source web based Comic and Book Server.
+Komga	Media	Komga is a media server for your comics, mangas, BDs, magazines and eBooks.
+LLaMA-Factory_Nvidia	AI	Unified LLM Fine-Tuning with 100+ Models
+LabelStudio	AI	Label Studio is an open source data labeling tool. It lets you label data types like audio, text, images, videos, and time series with a simple and straightforward UI and export to various model formats. It can be used to prepare raw data or improve existing training data to get more accurate ML models.
+LangFlow	AI	Open-source UI for building and debugging multi-agent and RAG applications
+Lazylibrarian	Media	eBook Auto Downloader
+LibreChat	AI	A full-featured, open-source AI chat interface
+LibreDBStudio	Developer	Open-source self-hosted SQL IDE.
+Lidarr	Media	Music collection manager for Usenet and BitTorrent users
+Linkwarden	Productivity	Self-hosted collaborative bookmark manager to collect, read, annotate, and fully preserve what matters, all in one place.
+Logseq	Productivity	A privacy-first, open-source platform for knowledge management and collaboration.
+Lucky	Networking	Powerful networking tool
+LyrionMusicServer	Media	Lyrion Music Server is a streaming audio server for Squeezebox audio players.
+MariaDB	Developer	MariaDB Server is one of the most popular database servers in the world. It's made by the original developers of MySQL and guaranteed to stay open source.
+Maybe	Finance	Personal finance management application
+Medusa	Media	
+Memos	Productivity	Memos is a lightweight, self-hosted memo hub. Open Source and Free forever.
+MineOS	Media	Free and easy to use Minecraft server management tool.
+Mongo	Developer	A free and open-source cross-platform document-oriented database program. Classified as a NoSQL database program, MongoDB uses JSON-like documents with schemata.
+MongoDB4	Developer	A free and open-source cross-platform document-oriented database program. Classified as a NoSQL database program, MongoDB uses JSON-like documents with schemata.
+Monica	Social	A Personal Relationship Management tool to help you document your social life.
+Motioneye	Home	A web frontend for the motion daemon.
+MySpeed	Networking	Analysis software that shows your internet speed for up to 30 days.
+Mylar3	Media	Automatic comic book (cbr/cbz) downloader
+N8n	Productivity	Workflow automation tool
+Nametag	Productivity	A personal CRM for the people in your life
+Navidrome	Media	Music Collection and Streaming Server
+NetBird	Networking	Connect your devices into a secure WireGuard®-based overlay network with SSO, MFA and granular access controls.
+Netdata	Productivity	Real-time Performance Monitoring
+Netronome	Networking	Monitor, analyze, and alert on network performance.
+Nextcloud	Productivity	Content collaboration platform
+NginxProxyManager	Networking	Managing Nginx proxy hosts with a simple, powerful interface.
+Node-RED	Developer	Low-code programming for event-driven applications
+Nzbget	Media	Efficient Usenet downloader
+Obsidian	Productivity	Obsidian is a knowledge management app for creating, linking, and visually organizing Markdown notes.
+Ollama	AI	Get up and running with large language models locally
+Ollama_Nvidia	AI	Get up and running with large language models locally
+Ombi	Media	Friendly media request tool, automatically syncs with your media servers!
+OpenClaw	AI	OpenClaw is a personal AI assistant you run on your own devices
+OpenHAB	Home	Empowering the smart home
+OpenHands	AI	Open-source AI-powered coding assistant
+OpenList	Productivity	Mount your cloud drive on your home NAS
+OpenSpeedTest	Networking	HTML5 Network Speed Test Server.
+OpenWebUI	AI	User-friendly WebUI for LLMs (Formerly Ollama WebUI)
+Overseerr	Media	Overseerr is a request management and media discovery tool built to work with your existing Plex ecosystem.
+PdfDing	Productivity	Selfhosted PDF manager, viewer and editor
+Peanut	Home	UPS monitoring and power outage notification system
+Petio	Media	A third party companion app available to Plex server owners to allow their users to request, review and discover content.
+PhotoPrism	Media	Browse Your Life in Images
+Pihole	Networking	Network-wide Ad Blocking
+Pinchflat	Media	Your next YouTube media manager
+Pingvin-Share	Productivity	Self-hosted file sharing with a modern web interface
+Plex	Media	Stream Movies & TV Shows
+Plex_Nvidia	Media	Stream Movies & TV Shows
+PocketBase	Developer	Open Source realtime backend in 1 file
+PodFetch	Media	Sleek podcast downloader with GPodder sync
+Portainer	Developer	Lightweight Docker management UI
+PostgreSQL	Developer	PostgreSQL is an advanced, enterprise-class, and open-source relational database system. PostgreSQL supports both SQL (relational) and JSON (non-relational) querying.
+ProjectNOMAD	Productivity	Knowledge that never goes offline
+Prowlarr	Media	Integration of various PVR applications
+PsiTransfer	Productivity	A simple, open-source file sharing host.
+PyLoad	Media	Free Downloader Manager.
+Qui	Media	Fast, modern web interface for qBittorrent
+RDTClient	Media	
+Radarr	Media	The movie collection manager for Usenet and BitTorrent users
+RagFlow	AI	RagFlow is an open-source RAG engine based on deep document understanding.
+Readarr	Media	Ebook and audiobook collection manager for Usenet and BitTorrent users.
+Resilio-sync	Productivity	Unleash the power of seamless file synchronization.
+RetroArch	Media	Online retro games emulator
+RomM	Media	RomM is a self-hosted ROM manager for managing and playing game collections.
+RoonServer	Media	Music software that transforms your listening experience
+Sabnzbd	Media	Free and easy binary newsreader
+Sickchill	Media	Automatic video library manager for TV Shows
+Siyuan-Note	Productivity	Private personal knowledge management
+Smokeping	Networking	Free open source network performance monitoring tool
+SnapOtter	Productivity	Self-hosted file toolkit for images, video, audio, PDFs, and files
+Snapdrop	Productivity	Cross-platform file sharing made easy.
+Sonarr	Media	The PVR for Usenet and BitTorrent users
+StableDiffusionWebUI	AI	An AI model used to generate images conditioned on text descriptions.
+Stremio	Media	Stremio is a modern media center that gives you the freedom to watch everything you want.
+Sure	Finance	Personal finance management application
+SwingMusic	Media	Swing Music is a beautifully designed, self-hosted music streaming server. Like a cooler Spotify ... but bring your own music.
+Syncthing	Productivity	Open decentralized file synchronization
+Tailscale	Networking	Connect your devices and users together in your own secure virtual private network.
+TaskingAI	AI	The developer-friendly cloud platform for building and running LLM agents for AI-native applications.
+Tautulli	Media	Monitor your Plex Media Server and much more.
+Teable	Productivity	Teable adopts a concise spreadsheet interface, yet creates powerful database applications
+Threadfin	Media	M3U proxy server
+Transmission	Media	Transmission is a cross-platform BitTorrent client
+Trilium	Productivity	Build your personal knowledge base with TriliumNext Notes
+TurboDiffusion_Nvidia	AI	An accelerated video generation framework that speeds up end-to-end diffusion while preserving video quality
+Twingate	Networking	Twingate Connector for CasaOS
+Unifi-Network-Application	Networking	The Unifi network application software is a powerful, enterprise wireless software engine ideal for high-density client deployments requiring low latency and high uptime performance.
+Unifi-controller	Networking	The Unifi-controller software is a powerful, enterprise wireless software engine ideal for high-density client deployments requiring low latency and high uptime performance.
+UploadAssistant	Media	Prepare and upload releases to private trackers
+UptimeKuma	Networking	A fancy monitoring tool
+V2rayA	Networking	A web GUI client of Project V which supports VMess, VLESS, SS, SSR, Trojan, Tuic and Juicity protocols
+Vaultwarden	Productivity	A self-hosted Bitwarden server
+VirtualMachineManager	Developer	A GTK Broadway web UI for libvirt and virt-manager.
+VoceChat	Social	Have a Private Social Space Hosted on Your Site
+Wallabag	Productivity	Save and classify articles. Read them later. Freely.
+WeKnora	AI	WeKnora is an LLM-powered framework designed for deep documen
+WebDav	Productivity	A web-based file sharing and management protocol
+WireGuardEasy	Networking	WEB UI to manage WireGuard VPN.
+Ztnet	Networking	Self-hosted ZeroTier network controller with web UI for centralized management.
+dispatcharr	Media	IPTV Stream Management and DVR
+llama.cpp	AI	Run GGUF LLMs locally with GPU acceleration
+nzbfast	Media	Fast Usenet downloader with a SABnzbd-compatible API
+oPodSync	Media	Podcast synchronization service
+playit-agent	Networking	A free reverse proxy for tunneling services (not self-hosted).
+qBittorrent	Media	P2P bittorrent download

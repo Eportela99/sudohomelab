@@ -1,0 +1,8 @@
+# Presentation only. Apps declare which category they are in, not the other way round,
+# so moving an app between categories never means moving a folder.
+id: ops
+name: Monitoring & Management
+tagline: Know what's up, what's down and what's eating your RAM.
+accent: "#e06c75"
+glyph: "📊"
+order: 70

@@ -1,0 +1,8 @@
+# Presentation only. Apps declare which category they are in, not the other way round,
+# so moving an app between categories never means moving a folder.
+id: dashboards
+name: Dashboards
+tagline: One pane of glass for your entire lab.
+accent: "#f2b705"
+glyph: "▦"
+order: 80

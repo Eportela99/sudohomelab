@@ -1,0 +1,8 @@
+# Presentation only. Apps declare which category they are in, not the other way round,
+# so moving an app between categories never means moving a folder.
+id: backup
+name: Backup & Sync
+tagline: Keep a copy, keep it current, keep it yours.
+accent: "#7f9c6b"
+glyph: "⟳"
+order: 110

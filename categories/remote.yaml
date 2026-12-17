@@ -1,0 +1,8 @@
+# Presentation only. Apps declare which category they are in, not the other way round,
+# so moving an app between categories never means moving a folder.
+id: remote
+name: VPN & Remote Access
+tagline: Reach your lab from anywhere without opening ports.
+accent: "#5b8def"
+glyph: "🔒"
+order: 60

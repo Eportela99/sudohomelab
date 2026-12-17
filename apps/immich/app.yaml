@@ -1,0 +1,128 @@
+# PILOT 2 of 3 - the hard case.
+# Proves: native:supported=false with an honest reason, the compose-in-lxc fallback on Proxmox,
+#         a four-service app behind one manifest, a pinned sidecar database with a required
+#         extension, and version pinning for an app that breaks on blind upgrades.
+id: immich
+name: Immich
+tagline: Self-hosted photo and video backup that replaces Google Photos.
+description: >-
+  Immich backs up the camera roll from every phone in the house, then gives you search, albums,
+  face recognition and a map, all running on your own hardware. The mobile apps are the real
+  draw - they do automatic background backup the same way Google Photos does.
+category: cloud
+also_in: [backup]
+aliases: [immich-app, google-photos-alternative]
+icon: immich
+website: https://immich.app
+docs: https://immich.app/docs/overview/introduction
+source: https://github.com/immich-app/immich
+license: AGPL-3.0-only
+tags: [photos, videos, backup, machine-learning, mobile]
+
+# ── Discovery (chatbot) ──────────────────────────────────────────────────────
+replaces: "Google Photos, iCloud Photos, Amazon Photos"
+good_for:
+  - "automatic phone camera backup for the whole family"
+  - "searching photos by face, place or what is in them"
+  - "getting off Google Photos without losing albums or search"
+alternatives: [photoprism, nextcloud]
+pairs_well_with: [nextcloud, duplicati]
+part_of_stack: cloud
+
+# ── Resources ────────────────────────────────────────────────────────────────
+# Noticeably heavier than it looks: the machine-learning service is the reason.
+resources:
+  cores: 4
+  ram_mb: 6144        # server + ML + postgres + redis together, with ML the biggest share
+  disk_gb: 20         # app and database only. The photo library is separate and much larger.
+needs:
+  gpu: optional       # optional ML acceleration; CPU inference works, just slower
+  static_ip: false
+  host_network: false
+  privileged: false
+
+# ── Ports ────────────────────────────────────────────────────────────────────
+ports:
+  - { var: IMMICH_PORT, default: 2283, label: Web UI, protocol: tcp, remappable: true, expose: true }
+
+# postgres and redis are deliberately NOT published - they are reachable only on the
+# app's own compose network. Publishing a database to the LAN is how people get owned.
+
+# ── Data ─────────────────────────────────────────────────────────────────────
+volumes:
+  - { path: /data,                        dir: library,     description: "Your photos and videos. This is the irreplaceable one." }
+  - { path: /var/lib/postgresql/data,     dir: db,          service: immich-db, description: "Database: albums, faces, search index" }
+  - { path: /cache,                       dir: model-cache, service: immich-machine-learning, description: "Downloaded ML models. Rebuildable." }
+
+env:
+  - { key: TZ, from: detect_tz }
+  - { key: DB_PASSWORD, from: "gen_secret:urlsafe:32", secret: true }
+  - { key: DB_USERNAME, value: immich }
+  - { key: DB_DATABASE_NAME, value: immich }
+  - key: IMMICH_VERSION
+    value: "release"
+    description: >-
+      Pinned on purpose. Immich ships breaking changes often and the release notes matter.
+      The menu's Update action bumps this after showing you what changed.
+
+# ── Install ──────────────────────────────────────────────────────────────────
+install:
+  native:
+    supported: false
+    reason: >-
+      Immich upstream supports Docker only and explicitly does not document or support a bare-metal
+      install. It is four coordinated services plus a PostgreSQL build carrying a vector-search
+      extension, and the project changes their wiring between releases. On Proxmox we create an LXC
+      with Docker inside it and run the official compose stack there - still one container on your
+      host, still managed from the same menu.
+    fallback: compose-in-lxc
+
+  compose:
+    services:
+      immich-server:
+        image: "ghcr.io/immich-app/immich-server:${IMMICH_VERSION}"
+        main: true                        # health check and published port belong to this one
+        depends_on: [immich-db, immich-redis]
+      immich-machine-learning:
+        image: "ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION}"
+      immich-redis:
+        image: "docker.io/valkey/valkey:8-bookworm"
+      immich-db:
+        image: "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0"
+        # NOT plain postgres. Immich needs the vector-search extension compiled in, and
+        # swapping this image for stock postgres breaks search in a way that is painful
+        # to diagnose. Pinned deliberately; the Update action moves it with the release.
+
+# ── Lifecycle ────────────────────────────────────────────────────────────────
+health:
+  type: http
+  path: /api/server/ping
+  port_var: IMMICH_PORT
+  expect_body: "pong"
+  timeout: 300          # first boot runs migrations and pulls ML models - genuinely slow
+
+first_login: >-
+  Open the web UI and create the admin account. The first account registered becomes the
+  administrator, so do this before anyone else can reach the server.
+
+post_install:
+  - "Install the Immich app on each phone, sign in, and turn on background backup."
+  - "Admin > Settings > turn off public registration once everyone has an account."
+  - "Face recognition and search indexing run in the background and take hours on a large library."
+
+uninstall:
+  keep:  "Removes the four containers and leaves your photo library and database in place."
+  purge: "Removes the containers AND DELETES YOUR ENTIRE PHOTO LIBRARY. This cannot be undone."
+  safe:  "Make sure the phones have stopped backing up before you remove it."
+
+backup:
+  paths: [library, db]  # both are required - the library is the photos, the db is the albums
+  note: >-
+    Backing up the library alone loses your albums, faces and shared links. Both, or neither.
+
+# ── Status ───────────────────────────────────────────────────────────────────
+status: planned
+tested:
+  linux: null
+  proxmox: null
+  truenas: null

@@ -1,0 +1,633 @@
+{
+ "apps": {
+  "immich": {
+   "_notes": "# Immich\n\nThe closest thing there is to Google Photos that runs in your own house. Install the app on every\nphone in the family, turn on backup, and photos land on your server automatically - with search,\nalbums, face grouping and a map, all working offline.\n\nIf you only self-host one thing, a lot of people pick this one.\n\n## Why this app installs differently\n\nImmich is the catalog's clearest example of an app with **no native install**. Upstream supports\nDocker only and says so plainly. It is four services that have to agree with each other, plus a\nPostgreSQL build with a vector-search extension compiled in, and the project rewires them between\nreleases.\n\nSo on Proxmox, instead of a native LXC, the installer creates an LXC **with Docker inside it** and\nruns Immich's official compose stack there. You still get one container on your host and the same\ninstall/update/uninstall menu as everything else. It is just Docker underneath, because that is the\nonly thing upstream supports and pretending otherwise would get you a broken photo library.\n\n## Read this before you trust it with your photos\n\n**Immich is still pre-1.0 and ships breaking changes.** The project says so itself. That is why\n`IMMICH_VERSION` is pinned instead of tracking `latest`, and why the Update action shows you the\nrelease notes before moving it.\n\nTwo consequences:\n\n1. **Do not make Immich the only copy of your photos.** Keep the originals somewhere, at least\n   until you have watched a few upgrade cycles go smoothly.\n2. **Read the release notes before updating.** Most releases are fine. The ones that are not will\n   say so clearly, and some need manual steps.\n\nThis is not a reason to avoid it. It is a reason to keep a backup, which was true anyway.\n\n## Its appetite\n\nImmich is heavier than people expect, and it is the machine-learning service doing it - face\nrecognition and \"search for a photo of a dog on a beach\" need a real model in memory.\n\n- **6 GB RAM** for all four services together is a realistic working figure\n- **4 cores** keeps indexing from making the web UI sluggish\n- First import of a large library will run **for hours**, pegging the CPU. That is normal and it\n  only happens once.\n\nA GPU speeds up the ML service but is genuinely optional - CPU inference works fine, just slower.\n\n## The database image is not interchangeable\n\n`immich-db` uses Immich's own PostgreSQL image with a vector extension built in. Swapping it for\nstock `postgres` will appear to work and then break search in ways that are miserable to diagnose.\nIt is pinned on purpose. Leave it alone.\n\n## Backup: both, or neither\n\n- `library/` is your photos and videos\n- `db/` is the albums, faces, search index and shared links\n\nBacking up only the library gets your files back but loses every album and every face you ever\nnamed. Back up both.\n\n## Gotchas\n\n- **The first account registered becomes admin.** Create yours immediately, then turn off public\n  registration in Admin > Settings.\n- **Purge really does delete your photos.** Of every app in the catalog this is the one where the\n  purge warning is literal. Uninstall with *keep* unless you are certain.\n- **Stop the phones before uninstalling.** Otherwise they keep trying to upload into nothing and\n  you get a pile of confusing errors.\n- **Postgres and Redis are not published to your LAN** - they are reachable only inside the app's\n  own network. That is deliberate.\n",
+   "aliases": [
+    "immich-app",
+    "google-photos-alternative"
+   ],
+   "also_in": [
+    "backup"
+   ],
+   "alternatives": [
+    "photoprism",
+    "nextcloud"
+   ],
+   "backup": {
+    "note": "Backing up the library alone loses your albums, faces and shared links. Both, or neither.",
+    "paths": [
+     "library",
+     "db"
+    ]
+   },
+   "category": "cloud",
+   "description": "Immich backs up the camera roll from every phone in the house, then gives you search, albums, face recognition and a map, all running on your own hardware. The mobile apps are the real draw - they do automatic background backup the same way Google Photos does.",
+   "docs": "https://immich.app/docs/overview/introduction",
+   "env": [
+    {
+     "from": "detect_tz",
+     "key": "TZ"
+    },
+    {
+     "from": "gen_secret:urlsafe:32",
+     "key": "DB_PASSWORD",
+     "secret": true
+    },
+    {
+     "key": "DB_USERNAME",
+     "value": "immich"
+    },
+    {
+     "key": "DB_DATABASE_NAME",
+     "value": "immich"
+    },
+    {
+     "description": "Pinned on purpose. Immich ships breaking changes often and the release notes matter. The menu's Update action bumps this after showing you what changed.",
+     "key": "IMMICH_VERSION",
+     "value": "release"
+    }
+   ],
+   "first_login": "Open the web UI and create the admin account. The first account registered becomes the administrator, so do this before anyone else can reach the server.",
+   "good_for": [
+    "automatic phone camera backup for the whole family",
+    "searching photos by face, place or what is in them",
+    "getting off Google Photos without losing albums or search"
+   ],
+   "health": {
+    "expect_body": "pong",
+    "path": "/api/server/ping",
+    "port_var": "IMMICH_PORT",
+    "timeout": 300,
+    "type": "http"
+   },
+   "icon": "immich",
+   "id": "immich",
+   "install": {
+    "compose": {
+     "services": {
+      "immich-db": {
+       "image": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0"
+      },
+      "immich-machine-learning": {
+       "image": "ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION}"
+      },
+      "immich-redis": {
+       "image": "docker.io/valkey/valkey:8-bookworm"
+      },
+      "immich-server": {
+       "depends_on": [
+        "immich-db",
+        "immich-redis"
+       ],
+       "image": "ghcr.io/immich-app/immich-server:${IMMICH_VERSION}",
+       "main": true
+      }
+     }
+    },
+    "native": {
+     "fallback": "compose-in-lxc",
+     "reason": "Immich upstream supports Docker only and explicitly does not document or support a bare-metal install. It is four coordinated services plus a PostgreSQL build carrying a vector-search extension, and the project changes their wiring between releases. On Proxmox we create an LXC with Docker inside it and run the official compose stack there - still one container on your host, still managed from the same menu.",
+     "supported": false
+    }
+   },
+   "license": "AGPL-3.0-only",
+   "name": "Immich",
+   "needs": {
+    "gpu": "optional",
+    "host_network": false,
+    "privileged": false,
+    "static_ip": false
+   },
+   "pairs_well_with": [
+    "nextcloud",
+    "duplicati"
+   ],
+   "part_of_stack": "cloud",
+   "ports": [
+    {
+     "default": 2283,
+     "expose": true,
+     "label": "Web UI",
+     "protocol": "tcp",
+     "remappable": true,
+     "var": "IMMICH_PORT"
+    }
+   ],
+   "post_install": [
+    "Install the Immich app on each phone, sign in, and turn on background backup.",
+    "Admin > Settings > turn off public registration once everyone has an account.",
+    "Face recognition and search indexing run in the background and take hours on a large library."
+   ],
+   "replaces": "Google Photos, iCloud Photos, Amazon Photos",
+   "resources": {
+    "cores": 4,
+    "disk_gb": 20,
+    "ram_mb": 6144
+   },
+   "source": "https://github.com/immich-app/immich",
+   "status": "planned",
+   "tagline": "Self-hosted photo and video backup that replaces Google Photos.",
+   "tags": [
+    "photos",
+    "videos",
+    "backup",
+    "machine-learning",
+    "mobile"
+   ],
+   "tested": {
+    "linux": null,
+    "proxmox": null,
+    "truenas": null
+   },
+   "uninstall": {
+    "keep": "Removes the four containers and leaves your photo library and database in place.",
+    "purge": "Removes the containers AND DELETES YOUR ENTIRE PHOTO LIBRARY. This cannot be undone.",
+    "safe": "Make sure the phones have stopped backing up before you remove it."
+   },
+   "volumes": [
+    {
+     "description": "Your photos and videos. This is the irreplaceable one.",
+     "dir": "library",
+     "path": "/data"
+    },
+    {
+     "description": "Database: albums, faces, search index",
+     "dir": "db",
+     "path": "/var/lib/postgresql/data",
+     "service": "immich-db"
+    },
+    {
+     "description": "Downloaded ML models. Rebuildable.",
+     "dir": "model-cache",
+     "path": "/cache",
+     "service": "immich-machine-learning"
+    }
+   ],
+   "website": "https://immich.app"
+  },
+  "jellyfin": {
+   "_notes": "# Jellyfin\n\nA media server you own outright. Point it at a folder of movies and shows and it gives you a\nNetflix-style interface on every device in the house, with no subscription, no account and nothing\nphoning home.\n\n## Jellyfin or Plex?\n\nPick **Jellyfin** if you want everything free and self-contained. All features, including hardware\ntranscoding, are included. Nothing requires a login to our servers or anyone else's.\n\nPick **Plex** if polish on TV apps matters more than independence, or if family members are already\nused to it. Some of Plex's better features need a Plex Pass subscription, and sign-in goes through\nPlex's cloud even for a server sitting in your own house.\n\nYou can run both against the same library. The Media Stack supports exactly that.\n\n## Hardware transcoding\n\nTranscoding is Jellyfin converting a file on the fly because the device playing it cannot handle the\noriginal. It is by far the heaviest thing the server does.\n\n- **With an Intel iGPU (QuickSync)** this is nearly free - a cheap N100 mini PC handles several 4K\n  streams at once. This is the single best value in home media.\n- **With an NVIDIA or AMD card** it also works well, though it costs far more power than an iGPU.\n- **With no GPU** the CPU does it in software. One 1080p stream is usually fine; 4K will struggle.\n\nOn Proxmox the installer passes `/dev/dri` into the LXC and adds the `jellyfin` user to `render`\nand `video`. Then turn it on yourself in **Dashboard > Playback > Hardware acceleration** - the\ninstall cannot enable it for you, because the right setting depends on your exact chip.\n\nMost playback does not transcode at all. If the device can play the file as-is, Jellyfin just sends\nit (\"Direct Play\") and uses almost no CPU. Good file formats beat fast hardware.\n\n## Folder layout\n\nJellyfin reads the same tree the rest of the Media Stack writes to:\n\n```\nmedia/\n  Movies/\n  TV_Shows/\n  Music/\n```\n\nKeep that naming and Sonarr, Radarr and Bazarr all land their files where Jellyfin expects them.\nRename the folders and you get to fix the paths in four apps instead of one.\n\n## Gotchas\n\n- **Libraries are not added for you.** A fresh install has no libraries at all. That is the first\n  thing to do in the wizard, and the most common \"it does not see my files\" cause.\n- **7359/udp and 1900/udp cannot be moved.** Clients and DLNA devices broadcast to those exact\n  numbers. If something else on the host holds them, local discovery breaks - the server still\n  works, you just have to type its address into the app instead of picking it from a list.\n- **The cache folder grows.** Transcode scratch and artwork live there. It is safe to delete while\n  Jellyfin is stopped, and it is excluded from backups on purpose.\n- **Watch history lives in `config`.** Purging deletes it. If you only want a clean reinstall and\n  not a clean slate, uninstall with *keep*.\n\n## Backing it up\n\nBack up `config`. That is the database, the users and the watch history - everything that would\nactually hurt to lose. `cache` is disposable and your media is too large to sensibly include, so\nboth are left out.\n",
+   "aliases": [
+    "emby-fork",
+    "jellyfin-server"
+   ],
+   "alternatives": [
+    "plex",
+    "emby"
+   ],
+   "backup": {
+    "paths": [
+     "config"
+    ]
+   },
+   "category": "media",
+   "description": "Jellyfin streams your movies, shows, music and live TV to phones, tablets, smart TVs and consoles. It is fully free software with no accounts, no subscription and no telemetry, and it reads the same library folders the rest of the Media Stack writes to.",
+   "docs": "https://jellyfin.org/docs/",
+   "env": [
+    {
+     "from": "detect_tz",
+     "key": "TZ"
+    },
+    {
+     "key": "PUID",
+     "value": "1000"
+    },
+    {
+     "key": "PGID",
+     "value": "1000"
+    }
+   ],
+   "first_login": "Open the web UI and run the setup wizard: pick a language, create the admin account, then add your libraries. There is no default password - the first account you make is the admin.",
+   "good_for": [
+    "streaming your own movies and shows to smart TVs",
+    "sharing a library with family, each with their own profile",
+    "watching without any subscription or account"
+   ],
+   "health": {
+    "expect_body": "Healthy",
+    "path": "/health",
+    "port_var": "JELLYFIN_PORT",
+    "timeout": 120,
+    "type": "http"
+   },
+   "icon": "jellyfin",
+   "id": "jellyfin",
+   "install": {
+    "compose": {
+     "image": "jellyfin/jellyfin:latest"
+    },
+    "native": {
+     "data_dirs": {
+      "cache": "/var/cache/jellyfin",
+      "config": "/etc/jellyfin",
+      "data": "/var/lib/jellyfin",
+      "log": "/var/log/jellyfin"
+     },
+     "fallback_codename": "noble",
+     "key": "https://repo.jellyfin.org/jellyfin_team.gpg.key",
+     "list": "deb [signed-by=%KEY%] https://repo.jellyfin.org/%DISTRO% %CODENAME% main",
+     "method": "apt-repo",
+     "packages": [
+      "jellyfin"
+     ],
+     "post_install_cmd": [
+      "usermod -aG %MEDIA_GROUP% jellyfin",
+      {
+       "cmd": "usermod -aG render,video jellyfin",
+       "when": "gpu"
+      }
+     ],
+     "service": "jellyfin",
+     "supported": true,
+     "user": "jellyfin"
+    }
+   },
+   "license": "GPL-2.0-only",
+   "name": "Jellyfin",
+   "needs": {
+    "devices": [
+     {
+      "description": "Intel QuickSync / AMD VAAPI render node",
+      "path": "/dev/dri",
+      "when": "gpu"
+     }
+    ],
+    "gpu": "optional",
+    "host_network": false,
+    "privileged": false,
+    "static_ip": false
+   },
+   "pairs_well_with": [
+    "sonarr",
+    "radarr",
+    "prowlarr",
+    "qbittorrent",
+    "seerr",
+    "bazarr"
+   ],
+   "part_of_stack": "media",
+   "ports": [
+    {
+     "default": 8096,
+     "expose": true,
+     "label": "Web UI",
+     "protocol": "tcp",
+     "remappable": true,
+     "var": "JELLYFIN_PORT"
+    },
+    {
+     "default": 8920,
+     "expose": false,
+     "label": "Web UI (HTTPS)",
+     "protocol": "tcp",
+     "remappable": true,
+     "var": "JELLYFIN_HTTPS_PORT"
+    },
+    {
+     "default": 7359,
+     "expose": false,
+     "label": "Client discovery",
+     "protocol": "udp",
+     "remappable": false,
+     "var": "JELLYFIN_DISCOVERY"
+    },
+    {
+     "default": 1900,
+     "expose": false,
+     "label": "DLNA",
+     "protocol": "udp",
+     "remappable": false,
+     "var": "JELLYFIN_DLNA"
+    }
+   ],
+   "post_install": [
+    "Add libraries pointing at /media/Movies and /media/TV_Shows.",
+    "Dashboard > Playback > enable hardware acceleration if a GPU was passed through.",
+    "Install the Jellyfin app on your TV, then sign in with the server address shown above."
+   ],
+   "replaces": "Netflix, Plex Pass, Emby Premiere",
+   "resources": {
+    "cores": 2,
+    "disk_gb": 8,
+    "ram_mb": 2048
+   },
+   "source": "https://github.com/jellyfin/jellyfin",
+   "status": "planned",
+   "tagline": "Free media server with apps on every device.",
+   "tags": [
+    "streaming",
+    "transcoding",
+    "foss",
+    "dlna"
+   ],
+   "tested": {
+    "linux": null,
+    "proxmox": null,
+    "truenas": null
+   },
+   "uninstall": {
+    "keep": "Removes Jellyfin and leaves its database, users and your media in place.",
+    "purge": "Removes Jellyfin and deletes its database, users and watch history. Your media files are never touched.",
+    "safe": "Nothing else in the catalog depends on Jellyfin."
+   },
+   "volumes": [
+    {
+     "description": "Database, users, metadata and artwork",
+     "dir": "config",
+     "path": "/config"
+    },
+    {
+     "description": "Transcode scratch and image cache. Safe to delete.",
+     "dir": "cache",
+     "path": "/cache"
+    },
+    {
+     "description": "The shared library tree (Movies, TV_Shows, Music) - mounts /srv/media itself",
+     "path": "/media",
+     "shared": true
+    }
+   ],
+   "website": "https://jellyfin.org"
+  },
+  "pihole": {
+   "_notes": "# Pi-hole\n\nPi-hole blocks ads for **every device on your network at once**, including the ones you cannot\ninstall an ad blocker on: smart TVs, phone apps, consoles, that cheap streaming stick. It works by\nbeing your DNS server and refusing to look up domains that only exist to serve ads and trackers.\n\nPoint your router's DNS at it and the whole house is covered. Nothing to install on the devices.\n\n## The one thing to understand first\n\n**Pi-hole becomes critical infrastructure the moment you point your router at it.** If it goes\ndown, every device on the network loses the ability to resolve names - which looks exactly like\n\"the internet is broken\" to everyone else in the house.\n\nThree consequences, and they shape how the installer behaves:\n\n1. **It demands a static IP.** If DHCP ever hands it a different address, your router is pointing\n   at nothing and DNS stops network-wide. The installer will not continue without a fixed address.\n2. **Do not set a second DNS server on your router.** It feels like sensible redundancy. What\n   actually happens is devices use whichever answers first, so ads come back at random and you\n   cannot tell why. One DNS server, and make it this one.\n3. **Point the router somewhere else before you uninstall it.** Otherwise the network loses DNS the\n   second the service stops.\n\n## Why native, not Docker\n\nMost apps in the catalog are Docker-first with native as our addition. Pi-hole is the reverse: the\n`curl | bash` installer is the project's **own primary, supported method**, and it integrates\nproperly with systemd and the host's networking.\n\nThe one genuine fight is **port 53**. On a stock Debian or Ubuntu, `systemd-resolved` already holds\nit. The installer disables only resolved's DNS stub listener and leaves the host itself able to\nresolve names - the same approach the Private DNS Stack script already uses and has been tested\nwith. If something else holds 53, you get told what it is before anything is changed.\n\nPort 53 cannot be moved to another number. A DNS server on port 5353 is not a DNS server as far as\nyour devices are concerned.\n\n## The admin UI is on 8080, not 80\n\nPi-hole v6 serves its admin page on port 80 by default. We move it to **8080** because port 80 is\nthe single most contested port on a home server - a reverse proxy, CasaOS, or any web app will want\nit. If you are running Pi-hole in its own LXC with its own IP, nothing else is competing and you can\nmove it back to 80 if you prefer.\n\n## Pi-hole or AdGuard Home?\n\nClose call, and both are good.\n\n- **Pi-hole** has been around longer, has a bigger community and more documentation for odd\n  problems, and pairs naturally with Unbound for private lookups.\n- **AdGuard Home** is a single binary with DNS-over-HTTPS and DNS-over-TLS built in, and a more\n  modern interface out of the box.\n\nIf you have no strong feeling, take Pi-hole for the community. If you specifically want encrypted\nupstream DNS without adding a second app, take AdGuard Home.\n\n## What to add next\n\n- **Unbound** makes the lookups themselves private. Pi-hole decides *what* to block; without\n  Unbound it still asks Google or Cloudflare for everything it does allow.\n- **Nginx Proxy Manager** turns `192.168.1.50:8096` into `jellyfin.home`, using Pi-hole's local DNS\n  records. This is the quality-of-life upgrade people end up liking most.\n\nBoth together are the Private DNS Stack, which installs and wires all three in one go.\n\n## Gotchas\n\n- **Nothing is blocked until you change your router.** Installing Pi-hole alone does nothing - it\n  has to actually be your DNS server. This is the single most common \"it is not working\".\n- **Some things break when blocked.** Occasionally an app needs a domain on a blocklist. The\n  Query Log shows you exactly what was refused, and whitelisting takes one click.\n- **It does not block YouTube ads.** Those come from the same domain as the video, so DNS cannot\n  separate them. Nothing DNS-based can do this - be suspicious of anything claiming otherwise.\n- **Query history is in `config`.** Purge deletes it along with your whitelists and local DNS\n  records. Uninstall with *keep* if you intend to come back.\n",
+   "aliases": [
+    "pi-hole",
+    "piehole",
+    "dns-adblock"
+   ],
+   "alternatives": [
+    "adguard-home",
+    "technitium",
+    "blocky"
+   ],
+   "backup": {
+    "paths": [
+     "config",
+     "dnsmasq"
+    ]
+   },
+   "category": "network",
+   "description": "Pi-hole is a DNS server that refuses to resolve known ad and tracker domains, so ads disappear on every device on the network at once - phones, TVs, consoles and apps - without installing anything on them. Point your router at it and you are done.",
+   "docs": "https://docs.pi-hole.net",
+   "env": [
+    {
+     "from": "detect_tz",
+     "key": "TZ"
+    },
+    {
+     "key": "FTLCONF_webserver_api_password",
+     "prompt": "Admin UI password",
+     "required": true,
+     "secret": true
+    },
+    {
+     "key": "FTLCONF_dns_listeningMode",
+     "value": "all"
+    }
+   ],
+   "first_login": "Open the admin UI and sign in with the password you set during install. Then point your router's DNS at this server's address so every device starts using it.",
+   "good_for": [
+    "blocking ads on smart TVs and phone apps, where extensions cannot reach",
+    "seeing what your devices actually talk to",
+    "giving your apps names like jellyfin.home instead of IP addresses"
+   ],
+   "health": {
+    "cmd": "dig @127.0.0.1 -p %PIHOLE_DNS_PORT% pi.hole +short",
+    "timeout": 60,
+    "type": "cmd"
+   },
+   "icon": "pi-hole",
+   "id": "pihole",
+   "install": {
+    "compose": {
+     "image": "pihole/pihole:latest"
+    },
+    "native": {
+     "args": [
+      "--unattended"
+     ],
+     "data_dirs": {
+      "config": "/etc/pihole",
+      "dnsmasq": "/etc/dnsmasq.d",
+      "log": "/var/log/pihole"
+     },
+     "method": "script",
+     "pin": "checksum",
+     "post_install_cmd": [
+      "pihole setpassword %FTLCONF_webserver_api_password%"
+     ],
+     "pre_install": [
+      "free_port_53",
+      "require_static_ip"
+     ],
+     "service": "pihole-FTL",
+     "supported": true,
+     "url": "https://install.pi-hole.net",
+     "verify": [
+      "pihole status",
+      "dig @127.0.0.1 doubleclick.net +short"
+     ]
+    }
+   },
+   "license": "EUPL-1.2",
+   "name": "Pi-hole",
+   "needs": {
+    "gpu": "none",
+    "host_network": false,
+    "privileged": false,
+    "static_ip": true
+   },
+   "pairs_well_with": [
+    "unbound",
+    "nginx-proxy-manager"
+   ],
+   "part_of_stack": "network",
+   "ports": [
+    {
+     "default": 53,
+     "expose": true,
+     "label": "DNS",
+     "protocol": "tcp",
+     "remappable": false,
+     "var": "PIHOLE_DNS_PORT"
+    },
+    {
+     "default": 53,
+     "expose": true,
+     "label": "DNS",
+     "protocol": "udp",
+     "remappable": false,
+     "var": "PIHOLE_DNS_UDP"
+    },
+    {
+     "default": 8080,
+     "expose": true,
+     "label": "Admin UI",
+     "protocol": "tcp",
+     "remappable": true,
+     "var": "PIHOLE_WEB_PORT"
+    }
+   ],
+   "post_install": [
+    "Set your router's DNS to this server's IP. Until you do, nothing is being blocked.",
+    "Leave a second DNS server OFF, or devices will quietly bypass Pi-hole when it is busy.",
+    "Add Unbound next if you want lookups to stay private as well as ad-free."
+   ],
+   "replaces": "per-device ad blockers, browser extensions",
+   "resources": {
+    "cores": 1,
+    "disk_gb": 4,
+    "ram_mb": 512
+   },
+   "source": "https://github.com/pi-hole/pi-hole",
+   "status": "planned",
+   "tagline": "Network-wide ad blocking for every device on your LAN.",
+   "tags": [
+    "dns",
+    "adblock",
+    "dhcp",
+    "network"
+   ],
+   "tested": {
+    "linux": null,
+    "proxmox": null,
+    "truenas": null
+   },
+   "uninstall": {
+    "keep": "Removes Pi-hole and gives port 53 back to the system. Keeps your settings, blocklists and local DNS records.",
+    "purge": "Removes Pi-hole and deletes its settings, blocklists, local DNS records and query history.",
+    "safe": "Point your router's DNS somewhere else FIRST, or the network loses DNS the moment this stops."
+   },
+   "volumes": [
+    {
+     "description": "Settings, blocklists, local DNS records",
+     "dir": "config",
+     "path": "/etc/pihole"
+    },
+    {
+     "description": "Extra DNS config (static leases, custom records)",
+     "dir": "dnsmasq",
+     "path": "/etc/dnsmasq.d"
+    }
+   ],
+   "website": "https://pi-hole.net"
+  }
+ },
+ "categories": {
+  "ai": {
+   "accent": "#c678dd",
+   "glyph": "\u2726",
+   "id": "ai",
+   "name": "AI & Automation",
+   "order": 100,
+   "tagline": "Private LLMs, MCP servers and workflow automation."
+  },
+  "backup": {
+   "accent": "#7f9c6b",
+   "glyph": "\u27f3",
+   "id": "backup",
+   "name": "Backup & Sync",
+   "order": 110,
+   "tagline": "Keep a copy, keep it current, keep it yours."
+  },
+  "books": {
+   "accent": "#d6a24a",
+   "glyph": "\ud83d\udcd6",
+   "id": "books",
+   "name": "Books & Audiobooks",
+   "order": 20,
+   "tagline": "Your personal Audible and Kindle, minus the subscription."
+  },
+  "cloud": {
+   "accent": "#4a9fd6",
+   "glyph": "\u2601",
+   "id": "cloud",
+   "name": "Photos, Files & Cloud",
+   "order": 30,
+   "tagline": "Your files and photos, on your hardware."
+  },
+  "dashboards": {
+   "accent": "#f2b705",
+   "glyph": "\u25a6",
+   "id": "dashboards",
+   "name": "Dashboards",
+   "order": 80,
+   "tagline": "One pane of glass for your entire lab."
+  },
+  "dev": {
+   "accent": "#61afef",
+   "glyph": "\u2328",
+   "id": "dev",
+   "name": "Developer & Database",
+   "order": 130,
+   "tagline": "Git, CI and the databases everything else needs."
+  },
+  "docs": {
+   "accent": "#8e7cc3",
+   "glyph": "\ud83d\udcdd",
+   "id": "docs",
+   "name": "Documents & Notes",
+   "order": 40,
+   "tagline": "Notes, wikis and PDFs that stay yours."
+  },
+  "home": {
+   "accent": "#56b6c2",
+   "glyph": "\ud83c\udfe0",
+   "id": "home",
+   "name": "Home Automation",
+   "order": 90,
+   "tagline": "Local-first smart home that keeps working without the internet."
+  },
+  "media": {
+   "accent": "#ff9f43",
+   "glyph": "\u25b6",
+   "id": "media",
+   "name": "Media",
+   "order": 10,
+   "tagline": "Stream, request and automate your whole library."
+  },
+  "network": {
+   "accent": "#53c7a4",
+   "glyph": "\ud83c\udf10",
+   "id": "network",
+   "name": "Network, DNS & Proxy",
+   "order": 50,
+   "tagline": "Block ads network-wide and give every app a clean name."
+  },
+  "ops": {
+   "accent": "#e06c75",
+   "glyph": "\ud83d\udcca",
+   "id": "ops",
+   "name": "Monitoring & Management",
+   "order": 70,
+   "tagline": "Know what's up, what's down and what's eating your RAM."
+  },
+  "productivity": {
+   "accent": "#98c379",
+   "glyph": "\u2713",
+   "id": "productivity",
+   "name": "Productivity & Finance",
+   "order": 140,
+   "tagline": "Budgets, tasks, recipes and the rest of life admin."
+  },
+  "remote": {
+   "accent": "#5b8def",
+   "glyph": "\ud83d\udd12",
+   "id": "remote",
+   "name": "VPN & Remote Access",
+   "order": 60,
+   "tagline": "Reach your lab from anywhere without opening ports."
+  },
+  "security": {
+   "accent": "#d16ba5",
+   "glyph": "\ud83d\udee1",
+   "id": "security",
+   "name": "Security & Identity",
+   "order": 120,
+   "tagline": "Passwords, single sign-on and keeping intruders out."
+  }
+ },
+ "generated_by": "tools/build-manifests.py",
+ "schema": "apps/SCHEMA.md"
+}

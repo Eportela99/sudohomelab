@@ -1,0 +1,8 @@
+# Presentation only. Apps declare which category they are in, not the other way round,
+# so moving an app between categories never means moving a folder.
+id: books
+name: Books & Audiobooks
+tagline: Your personal Audible and Kindle, minus the subscription.
+accent: "#d6a24a"
+glyph: "📖"
+order: 20

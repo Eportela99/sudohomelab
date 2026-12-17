@@ -1,0 +1,8 @@
+# Presentation only. Apps declare which category they are in, not the other way round,
+# so moving an app between categories never means moving a folder.
+id: dev
+name: Developer & Database
+tagline: Git, CI and the databases everything else needs.
+accent: "#61afef"
+glyph: "⌨"
+order: 130
