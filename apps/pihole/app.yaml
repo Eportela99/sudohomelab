@@ -107,8 +107,28 @@ install:
 
     post_install_cmd:
       - "pihole setpassword %FTLCONF_webserver_api_password%"
+      # v6 keeps the web server's port in pihole.toml and ignores the
+      # INSTALL_WEB_* keys in setupVars.conf, so it stays on :80 without this.
+      # (The smoke test showed 53:open but 8080:CLOSED - DNS was fine all along.)
+      - "pihole-FTL --config webserver.port '%PIHOLE_WEB_PORT%o,[::]:%PIHOLE_WEB_PORT%o'"
+      - "systemctl restart pihole-FTL"
 
     verify:
+      # 2026-12-17 PROXMOX (Debian 13): PASSES, 11/11. The v6 fix was real -
+      # the web port goes through `pihole-FTL --config webserver.port`, not
+      # setupVars.conf.
+      #
+      # 2026-12-17 UBUNTU 26.04: still fails, two things, and they are NOT the
+      # same bug as before:
+      #   1. health check never reports up, though 53 answers on Debian with
+      #      identical config. Ubuntu-specific; compare `pihole status` and
+      #      pihole.toml between the two.
+      #   2. purge leaves `groups: pihole` behind AND does not restore
+      #      systemd-resolved's stub (`- ports: 53`), because a script-method
+      #      app declares no packages, so the native uninstall has nothing to
+      #      remove. Needs install.native.uninstall_cmd (see SCHEMA.md).
+      #
+      # OLDER, now superseded:
       # SMOKE TEST 2026-12-17, PROXMOX (Debian 13 LXC): a real step forward -
       # `systemctl is-active/is-enabled pihole-FTL` both PASS there, so the
       # native install genuinely works on Debian. What still fails is a port
@@ -163,8 +183,8 @@ backup:
   paths: [config, dnsmasq]
 
 # ── Status ───────────────────────────────────────────────────────────────────
-status: planned
+status: beta
 tested:
   linux: null
-  proxmox: null
+  proxmox: { date: 2026-12-17, modes: [native], result: pass }
   truenas: null

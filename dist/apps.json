@@ -476,7 +476,9 @@
      "method": "script",
      "pin": "checksum",
      "post_install_cmd": [
-      "pihole setpassword %FTLCONF_webserver_api_password%"
+      "pihole setpassword %FTLCONF_webserver_api_password%",
+      "pihole-FTL --config webserver.port '%PIHOLE_WEB_PORT%o,[::]:%PIHOLE_WEB_PORT%o'",
+      "systemctl restart pihole-FTL"
      ],
      "pre_files": [
       {
@@ -548,7 +550,7 @@
     "ram_mb": 512
    },
    "source": "https://github.com/pi-hole/pi-hole",
-   "status": "planned",
+   "status": "beta",
    "tagline": "Network-wide ad blocking for every device on your LAN.",
    "tags": [
     "dns",
@@ -558,7 +560,13 @@
    ],
    "tested": {
     "linux": null,
-    "proxmox": null,
+    "proxmox": {
+     "date": "2026-12-17",
+     "modes": [
+      "native"
+     ],
+     "result": "pass"
+    },
     "truenas": null
    },
    "uninstall": {

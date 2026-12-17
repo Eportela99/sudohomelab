@@ -700,9 +700,17 @@ native_pre_install() {
 # systemd-resolved holds :53 on stock Debian/Ubuntu. Disable only the stub
 # listener so the host itself keeps resolving names.
 hook_free_port_53() {
-  local owner
+  local owner svc
+  svc=$(mf '.install.native.service')
   owner=$(port_owner 53 udp)
   [[ -z $owner ]] && { ok "Port 53 is free"; return 0; } || true
+
+  # A reinstall finds our OWN service on :53. That is not a conflict, and
+  # treating it as one meant an app could be installed once and never again.
+  if [[ -n $svc && $owner == "${svc%%.service}"* ]] || [[ $owner == *"$APP_ID"* ]]; then
+    ok "Port 53 is already held by $APP_NAME itself"
+    return 0
+  fi
   if [[ $owner == systemd-resolve* ]]; then
     info "systemd-resolved holds port 53 — turning off just its DNS stub listener."
     mkdir -p /etc/systemd/resolved.conf.d
@@ -835,6 +843,9 @@ native_pre_files() {
     for k in "${ENV_KEYS[@]}"; do
       content=${content//%$k%/$(env_value "$k")}
     done
+    for k in "${PORT_VARS[@]}"; do
+      content=${content//%$k%/${!k}}
+    done
     mkdir -p "$(dirname "$path")"
     printf '%s\n' "$content" >"$path"
     chmod 644 "$path"
@@ -895,6 +906,10 @@ native_post_install() {
     local k
     for k in "${ENV_KEYS[@]}"; do
       cmd=${cmd//%$k%/$(env_value "$k")}
+    done
+    # Ports are resolved by check_ports, not env, so they need their own pass.
+    for k in "${PORT_VARS[@]}"; do
+      cmd=${cmd//%$k%/${!k}}
     done
     run "Post-install step $((i + 1))" bash -c "$cmd" || warn "Post-install step $((i + 1)) did not succeed — carrying on."
   done

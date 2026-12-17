@@ -207,6 +207,11 @@ has no build, it tries `fallback_codename` and says so; if that is missing too i
 *"publishes no packages for ubuntu 'resolute' — install it with Docker instead"*. That turns a
 confusing apt failure into one clear sentence.
 
+`post_install_cmd` and `pre_files` both expand `%KEY%` for every env key **and every port var**,
+plus `%MEDIA_GROUP%`, and `pre_files` additionally gets `%HOST_IP%`, `%CIDR%` and `%INTERFACE%`.
+Ports matter here: Pi-hole has to be told its own admin port after its installer has run, and with
+ports left unsubstituted the literal string went to `pihole-FTL`, which quietly kept the default.
+
 `pre_files` writes config an upstream installer reads *before* it runs, because several projects
 only have a real unattended mode once their seed file exists. Pi-hole is the case in point: with no
 `/etc/pihole/setupVars.conf`, `--unattended` still opens an ncurses dialog about the static IP, finds
@@ -356,6 +361,13 @@ install command, which makes it impossible to ship an untested app by accident.
 
 ## Still open
 
+- **A `script`-method app has no real uninstall.** The native uninstall path disables the service
+  and apt-purges `packages`, but a script install declares no packages, so nothing removes what the
+  upstream installer put on the machine. Pi-hole's smoke test caught the visible edge of this
+  (`+ groups: pihole` left behind after a purge), but the files are still there too. The schema
+  needs `install.native.uninstall_cmd` - the upstream project's own uninstaller, e.g.
+  `pihole uninstall` - and the engine needs to run it. **Do this before adding any other
+  script-method app** (Ollama and CasaOS are both on the shortlist).
 - `binary`, `npm`, `pip`, `jar` and `dotnet` handlers are **not implemented yet** — manifests using
   them validate with a warning and the installer refuses with a clear message. Build them when the
   first app needs one.
