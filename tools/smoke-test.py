@@ -169,7 +169,28 @@ getent group 2>/dev/null | cut -d: -f1 | sort
 """
 
 
-def fingerprint(tgt: dict) -> dict[str, set[str]]:
+def fingerprint(tgt: dict, settle: bool = False) -> dict[str, set[str]]:
+    """settle=True waits until two consecutive samples agree.
+
+    TrueNAS carries on starting middleware services for a minute or more after
+    boot. Sampling the baseline too early made SMB (nmbd, winbind, wsdd and
+    their ports) show up in the diff as though an app had left it behind.
+    """
+    if settle:
+        prev, stable = None, 0
+        for _ in range(12):
+            cur = fingerprint(tgt)
+            if prev is not None and cur == prev:
+                stable += 1
+                if stable >= 1:
+                    return cur
+            else:
+                stable = 0
+            prev = cur
+            time.sleep(10)
+        say("machine never settled; using the last sample", dim=True)
+        return prev or {}
+
     rc, out = ssh_sudo(tgt, FINGERPRINT, 180)
     section, data = None, {}
     for line in out.splitlines():
@@ -200,6 +221,8 @@ AMBIENT = (
     # dbus/socket-activated system services. They come up on demand during apt
     # work and have nothing to do with the app being installed.
     r"units: (upower|polkit|accounts-daemon|udisks2|ModemManager|rtkit-daemon|colord)",
+    # podman/PVE network helpers that start and stop on their own.
+    r"units: (netavark|pve-daily-update|pvesr)",
     r"ports: (68|546|5353)$",
 )
 
@@ -233,7 +256,7 @@ class Result:
         self.started = time.time()
 
     def step(self, name: str, ok: bool, detail: str = "") -> bool:
-        self.steps.append({"step": name, "ok": ok, "detail": detail[:600]})
+        self.steps.append({"step": name, "ok": ok, "detail": detail[:2000]})
         mark = f"{C_OK}PASS{C_OFF}" if ok else f"{C_BAD}FAIL{C_OFF}"
         print(f"  [{mark}] {name}" + (f"  {C_DIM}{detail[:140]}{C_OFF}" if detail and not ok else ""), flush=True)
         return ok
@@ -246,6 +269,13 @@ class Result:
         return {"app": self.app, "platform": self.platform, "mode": self.mode,
                 "ok": self.ok, "seconds": round(time.time() - self.started),
                 "steps": self.steps}
+
+
+def px_container(tgt: dict, app_id: str) -> tuple[str, str]:
+    """→ (ctid, ip) for a Proxmox install, read from the file the adapter wrote."""
+    _, out = ssh_sudo(tgt, f"cat /opt/sudohomelab/apps/{app_id}/.proxmox 2>/dev/null || true", 60)
+    vals = dict(l.split("=", 1) for l in out.strip().splitlines() if "=" in l)
+    return vals.get("CTID", ""), vals.get("CT_IP", "")
 
 
 def install_cmd(tgt: dict, app_id: str, mode: str, extra: str = "") -> str:
@@ -267,7 +297,7 @@ def stage_repo(tgt: dict) -> None:
     tar = subprocess.Popen(["tar", "czf", "-", *want],
                            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     p = subprocess.Popen(["ssh", "-o", "BatchMode=yes", tgt["ssh"],
-                          "rm -rf ~/shl && mkdir -p ~/shl && tar xzf - -C ~/shl"],
+                          "rm -rf ~/shl && mkdir -p ~/shl && tar xzf - --no-same-owner -C ~/shl"],
                          stdin=tar.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     tar.stdout.close()
     p.communicate(timeout=300)
@@ -290,11 +320,12 @@ def run_app(app_id: str, platform: str, mode: str, args) -> Result:
         prime_sudo(tgt)
 
     stage_repo(tgt)
-    before = fingerprint(tgt)
+    say("waiting for the machine to settle", dim=True)
+    before = fingerprint(tgt, settle=True)
 
     # 1 ── install
     rc, out = ssh_sudo(tgt, install_cmd(tgt, app_id, mode))
-    if not r.step("install", rc == 0, out[-600:]):
+    if not r.step("install", rc == 0, out[-2000:]):
         return r
 
     # 2 ── it is actually answering
@@ -306,12 +337,26 @@ def run_app(app_id: str, platform: str, mode: str, args) -> Result:
     if ports:
         checks = " ; ".join(f"ss -Hltn 'sport = :{p}' | grep -q . && echo {p}:open || echo {p}:CLOSED"
                             for p in ports)
-        _, pout = ssh(tgt["ssh"], checks, 60)
-        r.step("ports listening", "CLOSED" not in pout, pout.strip())
+        if platform == "proxmox":
+            ctid, ip = px_container(tgt, app_id)
+            if not ctid:
+                r.step("ports listening", False, "no .proxmox file: the adapter never recorded a container")
+            else:
+                _, pout = ssh_sudo(tgt, f"pct exec {ctid} -- sh -c {shlex.quote(checks)}", 120)
+                r.step("ports listening (in the container)", "CLOSED" not in pout and pout.strip() != "",
+                       pout.strip() or "no output from pct exec")
+        else:
+            _, pout = ssh(tgt["ssh"], checks, 60)
+            r.step("ports listening", "CLOSED" not in pout, pout.strip())
 
     # 4 ── native: the service is enabled so it survives a reboot
     if mode == "native" and svc:
-        _, sout = ssh(tgt["ssh"], f"systemctl is-active {svc}; systemctl is-enabled {svc}", 60)
+        cmd = f"systemctl is-active {svc}; systemctl is-enabled {svc}"
+        if platform == "proxmox":
+            ctid, _ = px_container(tgt, app_id)
+            _, sout = ssh_sudo(tgt, f"pct exec {ctid} -- sh -c {shlex.quote(cmd)}", 120) if ctid else (1, "")
+        else:
+            _, sout = ssh(tgt["ssh"], cmd, 60)
         r.step("service active and enabled",
                "active" in sout and "enabled" in sout, sout.strip())
 
@@ -346,12 +391,21 @@ def run_app(app_id: str, platform: str, mode: str, args) -> Result:
                             f"docker ps -a --format '{{{{.Names}}}}' 2>/dev/null | grep -c sudohomelab- || true")
     r.step("app directory removed", "dir_gone" in cout, cout.strip())
 
-    if mode == "native" and svc:
+    if platform == "proxmox":
+        _, lout = ssh_sudo(tgt, "pct list 2>/dev/null | awk 'NR>1 {print $1}' | while read i; do "
+                                "pct config $i 2>/dev/null | grep -q 'tags:.*sudohomelab-app' && echo $i; done", 120)
+        r.step("LXC removed", not lout.strip(), f"container(s) still present: {lout.strip()}")
+    elif mode == "native" and svc:
         _, sout = ssh(tgt["ssh"], f"systemctl is-active {svc} 2>&1 || true", 60)
         r.step("service stopped", "active" not in sout or "inactive" in sout, sout.strip())
 
     # 10 ── the fingerprint has to match what we started from
     after = fingerprint(tgt)
+    if platform == "proxmox":
+        # The host cannot see inside an LXC, so this only proves the HOST is
+        # clean (no leftover container, mount, or template litter). What the
+        # container held went with it when the container was destroyed.
+        say("fingerprint covers the Proxmox host only, not the container", dim=True)
     unexpected, expected = fp_diff(before, after)
     if expected:
         say("expected residue (shared infrastructure, left on purpose):", dim=True)
@@ -471,6 +525,15 @@ def main() -> int:
         return print(f"{C_BAD}no enabled platforms{C_OFF}") or 1
 
     password()  # fail fast if it is missing
+
+    # Rebuild the bundle before anything is staged. Machines with no PyYAML (a
+    # bare Debian LXC) install from dist/apps.json, so a stale bundle would
+    # quietly test yesterday's manifest and report a pass for it.
+    rc, out = sh([sys.executable, str(ROOT / "tools" / "build-manifests.py")], 300)
+    if rc != 0:
+        print(out)
+        return print(f"{C_BAD}manifests do not validate; not testing anything{C_OFF}") or 1
+    print(f"{C_DIM}    rebuilt dist/apps.json{C_OFF}")
 
     results: list[Result] = []
     for app_id in apps:

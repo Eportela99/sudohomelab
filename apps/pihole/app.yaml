@@ -109,6 +109,15 @@ install:
       - "pihole setpassword %FTLCONF_webserver_api_password%"
 
     verify:
+      # SMOKE TEST 2026-12-17, PROXMOX (Debian 13 LXC): a real step forward -
+      # `systemctl is-active/is-enabled pihole-FTL` both PASS there, so the
+      # native install genuinely works on Debian. What still fails is a port
+      # check, almost certainly the ADMIN UI: v6 keeps the web server's port in
+      # pihole.toml, so the INSTALL_WEB_* / port keys we seed into
+      # setupVars.conf are being ignored and it is still on :80, not :8080.
+      # Next session: set the web port (and DNSMASQ_LISTENING) via pihole.toml
+      # or `pihole-FTL --config`, not setupVars.
+      #
       # SMOKE TEST 2026-12-17 (Ubuntu 26.04, native): the install itself now
       # completes, but the app does not answer afterwards. Still failing:
       #   - health: `dig @127.0.0.1 -p 53 pi.hole` returns nothing

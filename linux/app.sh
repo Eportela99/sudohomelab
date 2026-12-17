@@ -87,6 +87,8 @@ SHL_TMP=$(mktemp -d /tmp/shl-app-XXXXXX)
 chmod 700 "$SHL_TMP"
 # A local clone can read its own manifests; otherwise the engine fetches them.
 [[ -n $REPO_DIR && -d "$REPO_DIR/apps" ]] && ln -sfn "$REPO_DIR/apps" "$SHL_TMP/apps" || true
+# The generated bundle, for machines with no PyYAML (a bare Debian LXC).
+[[ -n $REPO_DIR && -f "$REPO_DIR/dist/apps.json" ]] && BUNDLE_FILE="$REPO_DIR/dist/apps.json" || true
 
 # ── Actions that need no app ──────────────────────────────────────────────────
 list_apps() {

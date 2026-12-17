@@ -66,7 +66,9 @@ difference between a catalog and a searchable catalog.
 resources:
   cores: 2           # LXC vCPU, and the advisor's CPU check
   ram_mb: 2048       # working RAM, not peak
-  disk_gb: 8         # root disk for the app itself, NOT its media/library
+  disk_gb: 8         # what the APP needs. Not its media/library, and not
+                     # the OS: the Proxmox adapter adds its own allowance
+                     # for Debian and apt on top when it sizes the LXC.
 needs:
   gpu: optional      # none | optional | required  (transcoding, ML)
   static_ip: false   # true = the installer insists on a fixed address (DNS, DHCP apps)

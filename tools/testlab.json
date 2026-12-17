@@ -12,9 +12,10 @@
     "  askpass - Ubuntu 26.04: 'sudo -S' does NOT work, needs SUDO_ASKPASS + sudo -A",
     "  stdin   - TrueNAS: /tmp is noexec so askpass cannot run; 'sudo -S -p ' works"
   ],
-
-  "hypervisor": { "host": "root@100.85.118.112", "name": "VM-Server" },
-
+  "hypervisor": {
+    "host": "root@100.85.118.112",
+    "name": "VM-Server"
+  },
   "targets": {
     "linux": {
       "vmid": 102,
@@ -23,7 +24,10 @@
       "snapshot": "clean-install",
       "sudo": "askpass",
       "adapter": "linux/app.sh",
-      "modes": ["compose", "native"],
+      "modes": [
+        "compose",
+        "native"
+      ],
       "default_mode": "compose"
     },
     "truenas": {
@@ -33,10 +37,12 @@
       "snapshot": "clean-install",
       "sudo": "stdin",
       "adapter": "truenas/app.sh",
-      "modes": ["compose"],
+      "modes": [
+        "compose"
+      ],
       "default_mode": "compose",
-      "enabled": false,
-      "_why_disabled": "truenas/app.sh is not written yet. TrueNAS can only ever do compose: its root dataset is mounted read-only, so a native install is impossible by design."
+      "enabled": true,
+      "_note": "Compose only, and that is not a gap: SCALE mounts its root dataset read-only, so a native install is impossible. Apps become TrueNAS Custom Apps with settings in <pool>/apps/<id>."
     },
     "proxmox": {
       "vmid": 104,
@@ -45,13 +51,15 @@
       "snapshot": "clean-install",
       "sudo": "root",
       "adapter": "proxmox/app.sh",
-      "modes": ["native", "compose"],
+      "modes": [
+        "native",
+        "compose"
+      ],
       "default_mode": "native",
-      "enabled": false,
-      "_why_disabled": "proxmox/app.sh is not written yet."
+      "enabled": true,
+      "_note": "Native LXC is the default and the point: one unprivileged Debian container per app, the app installed as a system service inside it. Apps with no native path fall back to Docker in the LXC and say so."
     }
   },
-
   "fixtures": {
     "busy-host": {
       "target": "linux",

@@ -58,13 +58,25 @@ trap 'on_error $LINENO' ERR
 # Reads apps/<id>/app.yaml (or the generated bundle) into MANIFEST_JSON.
 # Targets only need python3 + stdlib json; YAML is parsed when PyYAML exists,
 # otherwise we fall back to the generated JSON bundle from the repo.
+have_pyyaml() { python3 -c 'import yaml' >/dev/null 2>&1; }
+
 load_manifest() {
-  local id=$1 src="" tmp="$SHL_TMP/manifest.json"
+  local id=$1 src="" tmp="$SHL_TMP/manifest.json" bundle=""
 
   if [[ -n ${MANIFEST_FILE:-} && -f ${MANIFEST_FILE:-} ]]; then
     src=$MANIFEST_FILE
-  elif [[ -f "$SHL_TMP/apps/$id/app.yaml" ]]; then
+  elif [[ -f "$SHL_TMP/apps/$id/app.yaml" ]] && have_pyyaml; then
     src="$SHL_TMP/apps/$id/app.yaml"
+  fi
+
+  # No usable YAML source: use a bundle we already have before reaching for the
+  # network. A fresh Debian LXC has no PyYAML, which is precisely what
+  # dist/apps.json is for.
+  if [[ -z $src ]]; then
+    for bundle in "${BUNDLE_FILE:-}" "$SHL_TMP/dist/apps.json" "$SHL_TMP/apps.json"; do
+      [[ -n $bundle && -f $bundle ]] && { cp -f "$bundle" "$SHL_TMP/apps.json"; break; }
+      bundle=""
+    done
   fi
 
   if [[ -n $src ]]; then
@@ -83,9 +95,11 @@ else:
 json.dump(data, sys.stdout, default=str)
 PY
   else
-    # Fetch the generated bundle and pull this one app out of it.
-    curl -fsSL "$REPO_RAW/dist/apps.json" -o "$SHL_TMP/apps.json" ||
-      die "Could not download the app catalog. Check this machine's internet access."
+    # Use the bundle we found, or fetch it.
+    if [[ ! -s "$SHL_TMP/apps.json" ]]; then
+      curl -fsSL "$REPO_RAW/dist/apps.json" -o "$SHL_TMP/apps.json" ||
+        die "Could not download the app catalog. Check this machine's internet access."
+    fi
     python3 - "$SHL_TMP/apps.json" "$id" >"$tmp" <<'PY' || die "App '$1' is not in the catalog."
 import json, sys
 bundle = json.load(open(sys.argv[1], encoding='utf-8'))
@@ -437,6 +451,8 @@ dc() { docker compose --project-directory "$APP_ROOT" -f "$APP_ROOT/docker-compo
 MEDIA_GROUP=${MEDIA_GROUP:-media}
 
 ensure_media_group() {
+  # Empty on TrueNAS: users and groups live in the appliance's own database.
+  [[ -n $MEDIA_GROUP ]] || return 0
   if ! getent group "$MEDIA_GROUP" >/dev/null 2>&1; then
     run "Creating the shared '$MEDIA_GROUP' group" groupadd -f "$MEDIA_GROUP"
   fi
@@ -977,6 +993,24 @@ is_installed() { [[ -f "$APP_ROOT/state.json" ]]; }
 #  Uninstall
 # ══════════════════════════════════════════════════════════════════════════════
 
+# Anonymous volumes carry no compose label, so they survive both `down -v` and
+# TrueNAS's app.delete. Only touch ones that are unused AND were created no
+# earlier than this app's install, so a neighbouring app's volume is safe.
+purge_orphan_volumes() {
+  command -v docker >/dev/null 2>&1 || return 0
+  local since gone
+  since=$(sed -n 's/.*"installed": "\([^"]*\)".*/\1/p' "$APP_ROOT/state.json" 2>/dev/null)
+  [[ -n $since ]] || return 0
+  gone=$(docker volume ls -q --filter dangling=true 2>/dev/null | while IFS= read -r v; do
+    [[ -n $v ]] || continue
+    docker volume inspect "$v" --format '{{index .Labels "com.docker.volume.anonymous"}}|{{.CreatedAt}}' 2>/dev/null |
+      awk -F'|' -v s="$since" -v id="$v" '$1 != "<no value>" && $2 >= s {print id}'
+  done)
+  [[ -n $gone ]] || return 0
+  # shellcheck disable=SC2086
+  run "Removing anonymous volumes this install created" docker volume rm -f $gone || true
+}
+
 uninstall_app() {
   local purge=${1:-0} mode svc
   is_installed || die "$APP_NAME does not look like it was installed by this script."
@@ -1015,6 +1049,7 @@ uninstall_app() {
           # shellcheck disable=SC2086
           run "Removing leftover volumes" docker volume rm -f $vols || true
         fi
+        purge_orphan_volumes
       else
         run "Removing the containers" dc down --remove-orphans || true
       fi

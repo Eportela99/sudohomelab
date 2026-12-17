@@ -164,7 +164,13 @@
      "result": "pass"
     },
     "proxmox": null,
-    "truenas": null
+    "truenas": {
+     "date": "2026-12-17",
+     "modes": [
+      "compose"
+     ],
+     "result": "pass"
+    }
    },
    "uninstall": {
     "keep": "Removes the four containers and leaves your photo library and database in place.",
@@ -363,7 +369,13 @@
      "result": "pass"
     },
     "proxmox": null,
-    "truenas": null
+    "truenas": {
+     "date": "2026-12-17",
+     "modes": [
+      "compose"
+     ],
+     "result": "pass"
+    }
    },
    "uninstall": {
     "keep": "Removes Jellyfin and leaves its database, users and your media in place.",
