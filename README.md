@@ -10,11 +10,11 @@ Each project is a folder with one subfolder per platform (`linux/`, `truenas/`, 
 
 | Project | What's inside | Status |
 | --- | --- | --- |
-| [Media_Stack](Media_Stack) | Jellyfin/Plex, Seerr, *arr apps, downloaders, pre-wired | 🧪 Beta: Ubuntu, TrueNAS |
+| [Media_Stack](Media_Stack) | Jellyfin/Plex, Seerr, *arr apps, downloaders, pre-wired | 🧪 Beta: Ubuntu, TrueNAS · Proxmox and Windows written, still in testing |
 | [Dashboards](Dashboards) | Homarr, Homepage, CasaOS, Glance | Planned |
 | [AdBlock_DNS_Proxy](AdBlock_DNS_Proxy) | Private DNS Stack: Pi-hole + Unbound + Nginx Proxy Manager, app names like `jellyfin.home` | 🧪 Beta: Ubuntu, Proxmox, TrueNAS |
 | [Self_Hosted_Cloud](Self_Hosted_Cloud) | Cloud Stack: Nextcloud + Office, Immich, Vaultwarden, Stirling PDF, Obsidian, on one folder tree | 🧪 Beta: Ubuntu, Proxmox, TrueNAS |
-| [AI_Tools](AI_Tools) | Ollama, Open WebUI, MCP servers, OpenCode, n8n | Planned |
+| [AI_Tools](AI_Tools) | MCP Server (tools + model router + Open WebUI), AI Node (picks and installs a model for your GPU), model catalog | 🧪 Beta: MCP Server on Ubuntu and Proxmox, AI Node on Linux/WSL |
 | [Home_Automation](Home_Automation) | Home Assistant, MQTT, Zigbee2MQTT, Node-RED | Planned |
 | [Books_Audiobooks](Books_Audiobooks) | Audiobookshelf, Komga, Kavita, Calibre-Web | Planned |
 | [VPN_Remote_Access](VPN_Remote_Access) | Tailscale, Headscale, WireGuard, Cloudflare Tunnel | Planned |

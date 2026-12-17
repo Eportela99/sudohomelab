@@ -6,7 +6,7 @@ Stream, request and automate your whole library: Jellyfin and/or Plex, Seerr, Ra
 | --- | --- | --- |
 | Ubuntu / Debian | [`linux/media-stack.sh`](linux/media-stack.sh) | 🧪 Beta |
 | TrueNAS SCALE 24.10+ | [`truenas/media-stack.sh`](truenas/media-stack.sh) | 🧪 Beta (tested on 25.10) |
-| Proxmox VE 8 / 9 | [`proxmox/media-stack.sh`](proxmox/media-stack.sh) | ✅ Tested on Proxmox VE 9.2 (nested test VM); interactive run pending |
+| Proxmox VE 8 / 9 | [`proxmox/media-stack.sh`](proxmox/media-stack.sh) | 🧪 Beta (tested on Proxmox VE 9.2) |
 | Windows 11 / Server 2019+ | [`windows/media-stack.ps1`](windows/media-stack.ps1) | 🧪 Written, not tested yet |
 | macOS | not written yet | Planned |
 
