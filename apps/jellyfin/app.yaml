@@ -118,8 +118,8 @@ backup:
   paths: [config]       # cache/ is disposable, media/ is far too large and backed up separately
 
 # ── Status (written by the smoke-test harness, not by hand) ──────────────────
-status: planned
+status: beta
 tested:
-  linux: null
+  linux: { date: 2026-12-17, modes: [compose, native], result: pass }
   proxmox: null
   truenas: null

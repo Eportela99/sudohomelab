@@ -42,6 +42,27 @@
      "value": "immich"
     },
     {
+     "from": "copy:DB_PASSWORD",
+     "key": "POSTGRES_PASSWORD",
+     "secret": true,
+     "service": "database"
+    },
+    {
+     "key": "POSTGRES_USER",
+     "service": "database",
+     "value": "immich"
+    },
+    {
+     "key": "POSTGRES_DB",
+     "service": "database",
+     "value": "immich"
+    },
+    {
+     "key": "POSTGRES_INITDB_ARGS",
+     "service": "database",
+     "value": "--data-checksums"
+    },
+    {
      "description": "Pinned on purpose. Immich ships breaking changes often and the release notes matter. The menu's Update action bumps this after showing you what changed.",
      "key": "IMMICH_VERSION",
      "value": "release"
@@ -65,22 +86,22 @@
    "install": {
     "compose": {
      "services": {
-      "immich-db": {
+      "database": {
        "image": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0"
       },
       "immich-machine-learning": {
        "image": "ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION}"
       },
-      "immich-redis": {
-       "image": "docker.io/valkey/valkey:8-bookworm"
-      },
       "immich-server": {
        "depends_on": [
-        "immich-db",
-        "immich-redis"
+        "database",
+        "redis"
        ],
        "image": "ghcr.io/immich-app/immich-server:${IMMICH_VERSION}",
        "main": true
+      },
+      "redis": {
+       "image": "docker.io/valkey/valkey:8-bookworm"
       }
      }
     },
@@ -125,7 +146,7 @@
     "ram_mb": 6144
    },
    "source": "https://github.com/immich-app/immich",
-   "status": "planned",
+   "status": "beta",
    "tagline": "Self-hosted photo and video backup that replaces Google Photos.",
    "tags": [
     "photos",
@@ -135,7 +156,13 @@
     "mobile"
    ],
    "tested": {
-    "linux": null,
+    "linux": {
+     "date": "2026-12-17",
+     "modes": [
+      "compose"
+     ],
+     "result": "pass"
+    },
     "proxmox": null,
     "truenas": null
    },
@@ -154,13 +181,19 @@
      "description": "Database: albums, faces, search index",
      "dir": "db",
      "path": "/var/lib/postgresql/data",
-     "service": "immich-db"
+     "service": "database"
     },
     {
      "description": "Downloaded ML models. Rebuildable.",
      "dir": "model-cache",
      "path": "/cache",
      "service": "immich-machine-learning"
+    },
+    {
+     "description": "Redis/valkey scratch. Disposable.",
+     "dir": "redis",
+     "path": "/data",
+     "service": "redis"
     }
    ],
    "website": "https://immich.app"
@@ -312,7 +345,7 @@
     "ram_mb": 2048
    },
    "source": "https://github.com/jellyfin/jellyfin",
-   "status": "planned",
+   "status": "beta",
    "tagline": "Free media server with apps on every device.",
    "tags": [
     "streaming",
@@ -321,7 +354,14 @@
     "dlna"
    ],
    "tested": {
-    "linux": null,
+    "linux": {
+     "date": "2026-12-17",
+     "modes": [
+      "compose",
+      "native"
+     ],
+     "result": "pass"
+    },
     "proxmox": null,
     "truenas": null
    },
@@ -394,6 +434,9 @@
    ],
    "health": {
     "cmd": "dig @127.0.0.1 -p %PIHOLE_DNS_PORT% pi.hole +short",
+    "needs": [
+     "dnsutils"
+    ],
     "timeout": 60,
     "type": "cmd"
    },
@@ -416,6 +459,12 @@
      "pin": "checksum",
      "post_install_cmd": [
       "pihole setpassword %FTLCONF_webserver_api_password%"
+     ],
+     "pre_files": [
+      {
+       "content": "PIHOLE_INTERFACE=%INTERFACE%\nIPV4_ADDRESS=%CIDR%\nIPV6_ADDRESS=\nPIHOLE_DNS_1=1.1.1.1\nPIHOLE_DNS_2=1.0.0.1\nQUERY_LOGGING=true\nINSTALL_WEB_SERVER=true\nINSTALL_WEB_INTERFACE=true\nLIGHTTPD_ENABLED=false\nCACHE_SIZE=10000\nDNS_FQDN_REQUIRED=true\nDNS_BOGUS_PRIV=true\nDNSMASQ_LISTENING=local\nBLOCKING_ENABLED=true\n",
+       "path": "/etc/pihole/setupVars.conf"
+      }
      ],
      "pre_install": [
       "free_port_53",

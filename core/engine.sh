@@ -79,7 +79,8 @@ if p.endswith(('.yaml', '.yml')):
     data = yaml.safe_load(open(p, encoding='utf-8'))
 else:
     data = json.load(open(p, encoding='utf-8'))
-json.dump(data, sys.stdout)
+# default=str: YAML turns 2026-12-17 into a date object, which json refuses.
+json.dump(data, sys.stdout, default=str)
 PY
   else
     # Fetch the generated bundle and pull this one app out of it.
@@ -473,7 +474,7 @@ declare -a ENV_KEYS=() ENV_VALS=() ENV_SECRET=()
 
 load_env() {
   ENV_KEYS=(); ENV_VALS=(); ENV_SECRET=()
-  local n i key val from prompt secret required kind bytes
+  local n i key val from prompt secret required kind bytes src
   n=$(mf '.env' '[]' | python3 -c 'import json,sys; d=sys.stdin.read().strip(); print(len(json.loads(d)) if d else 0)')
   for ((i = 0; i < n; i++)); do
     key=$(mf ".env[$i].key"); [[ -n $key ]] || continue
@@ -493,6 +494,11 @@ load_env() {
         gen_secret:*)
           kind=$(cut -d: -f2 <<<"$from"); bytes=$(cut -d: -f3 <<<"$from")
           val=$(gen_secret "${kind:-hex}" "${bytes:-16}") ;;
+        copy:*)
+          # Same value under a second name. The source must be declared first.
+          src=${from#copy:}
+          val=$(env_value "$src")
+          [[ -n $val ]] || die "Manifest asks $key to copy $src, but $src has no value yet (declare it earlier in env)." ;;
         *) die "Manifest uses an unknown env source '$from' for $key." ;;
       esac
     elif [[ -n $prompt ]]; then
@@ -585,7 +591,10 @@ lines = ['# Generated from apps/%s/app.yaml by core/engine.sh - do not edit by h
 for name, spec in services.items():
     lines.append('  %s:' % name)
     lines.append('    image: %s' % spec['image'])
-    lines.append('    container_name: sudohomelab-%s' % name)
+    # Global docker name, so it must carry the app id: two apps both having
+    # a service called "redis" would otherwise fight over one name.
+    cname = name if name.startswith(app_id) else '%s-%s' % (app_id, name)
+    lines.append('    container_name: sudohomelab-%s' % cname)
     lines.append('    restart: unless-stopped')
     if spec.get('depends_on'):
         lines.append('    depends_on:')
@@ -599,9 +608,12 @@ for name, spec in services.items():
                 proto = p.get('protocol', 'tcp')
                 suffix = '/udp' if proto == 'udp' else ''
                 lines.append('      - "${%s}:%s%s"' % (p['var'], p['default'], suffix))
-    if envs:
+    # env with no `service` goes to every service (so TZ lands everywhere and
+    # single-service apps stay simple); `service: x` pins it to that one.
+    mine = [e for e in envs if e.get('service') in (None, name)]
+    if mine:
         lines.append('    environment:')
-        for e in envs:
+        for e in mine:
             lines.append('      %s: ${%s}' % (e['key'], e['key']))
     vl = vol_lines(name)
     if vl:
@@ -637,7 +649,6 @@ native_install() {
   [[ -n $method ]] || die "This app has no native install method in its manifest."
 
   step "Installing $APP_NAME ($method)"
-  native_pre_install
 
   case "$method" in
     apt-repo) native_apt_repo ;;
@@ -653,6 +664,9 @@ native_install() {
   native_enable_service
 }
 
+# Runs BEFORE check_ports: a hook's job is to make the install possible, and
+# freeing port 53 for a DNS server is exactly that. Calling it afterwards
+# meant check_ports saw systemd-resolved holding :53 and refused outright.
 native_pre_install() {
   local hooks hook
   hooks=$(mf '.install.native.pre_install[]')
@@ -690,6 +704,29 @@ EOF
   else
     die "Port 53 is held by '$owner'. Stop it and run this again — a DNS server cannot use another port."
   fi
+}
+
+# The undo for free_port_53. Our shipped DNS stack promises the uninstall
+# "gives port 53 back to your system"; the engine has to keep that promise too.
+unhook_free_port_53() {
+  [[ -f /etc/systemd/resolved.conf.d/sudohomelab-dns.conf ]] || return 0
+  rm -f /etc/systemd/resolved.conf.d/sudohomelab-dns.conf
+  rmdir /etc/systemd/resolved.conf.d 2>/dev/null || true
+  run "Giving port 53 back to systemd-resolved" systemctl restart systemd-resolved || true
+}
+
+# Hooks whose effects must be reversed on uninstall. A hook with no entry here
+# is assumed to change nothing that outlives the app.
+run_undo_hooks() {
+  local hooks hook
+  hooks=$(mf '.install.native.pre_install[]')
+  [[ -n $hooks ]] || return 0
+  while IFS= read -r hook; do
+    case "$hook" in
+      free_port_53) unhook_free_port_53 ;;
+      *) : ;;   # require_static_ip only asked a question
+    esac
+  done <<<"$hooks"
 }
 
 hook_require_static_ip() {
@@ -760,6 +797,35 @@ native_apt() {
     apt-get install -y -qq --no-install-recommends $pkgs
 }
 
+# Writes files the upstream installer expects to find BEFORE it runs. Several
+# projects only have a real unattended mode if their seed config already exists.
+# Placeholders: %HOST_IP%, %CIDR%, %INTERFACE%, and any env key as %KEY%.
+native_pre_files() {
+  local n i path content k
+  n=$(mf '.install.native.pre_files' '[]' |
+      python3 -c 'import json,sys; d=sys.stdin.read().strip(); print(len(json.loads(d)) if d else 0)')
+  (( n )) || return 0
+  local ip iface cidr
+  ip=$(host_ip)
+  iface=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") print $(i+1)}' | head -1)
+  cidr=$(ip -o -4 addr show dev "${iface:-lo}" 2>/dev/null | awk '{print $4}' | head -1)
+  for ((i = 0; i < n; i++)); do
+    path=$(mf ".install.native.pre_files[$i].path")
+    content=$(mf ".install.native.pre_files[$i].content")
+    [[ -n $path ]] || continue
+    content=${content//%HOST_IP%/$ip}
+    content=${content//%INTERFACE%/${iface:-eth0}}
+    content=${content//%CIDR%/${cidr:-$ip/24}}
+    for k in "${ENV_KEYS[@]}"; do
+      content=${content//%$k%/$(env_value "$k")}
+    done
+    mkdir -p "$(dirname "$path")"
+    printf '%s\n' "$content" >"$path"
+    chmod 644 "$path"
+    ok "Seeded $path"
+  done
+}
+
 native_script() {
   local url args sh="$SHL_TMP/install.sh" sum
   url=$(mf '.install.native.url')
@@ -771,10 +837,15 @@ native_script() {
   info "Installer checksum ${sum:0:16}…"
   log "installer sha256 $sum ($url)"
 
+  native_pre_files
+
   # Upstream installers expect a real environment, so this one is not wrapped
-  # in run(): the user should see what it is doing.
+  # in run(): the user should see what it is doing. TERM matters -- an ncurses
+  # installer exits with "cannot initialize terminal type" over a non-tty ssh
+  # even when the box it wants to draw is purely informational.
   # shellcheck disable=SC2086
-  bash "$sh" $args || die "The official $APP_NAME installer failed. Its output is above."
+  env TERM="${TERM:-xterm}" DEBIAN_FRONTEND=noninteractive bash "$sh" $args ||
+    die "The official $APP_NAME installer failed. Its output is above."
 }
 
 native_data_dirs() {
@@ -832,6 +903,20 @@ wait_healthy() {
   path=$(mf '.health.path' /)
   port_var=$(mf '.health.port_var' "${PORT_VARS[0]:-}")
   cmd=$(mf '.health.cmd')
+
+  local hneeds
+  hneeds=$(mf '.health.needs[]' | tr '\n' ' ')
+  if [[ -n ${hneeds// /} ]]; then
+    local miss=""
+    for h in $hneeds; do dpkg -s "$h" >/dev/null 2>&1 || miss+=" $h"; done
+    if [[ -n ${miss// /} ]]; then
+      apt_update
+      # shellcheck disable=SC2086
+      run "Installing health-check tools ($miss )" env DEBIAN_FRONTEND=noninteractive \
+        apt-get install -y -qq --no-install-recommends $miss || \
+        warn "Could not install$miss - the health check may not be able to run."
+    fi
+  fi
 
   printf '  %s›%s Waiting for %s to answer' "$C_CYAN" "$C_RESET" "$APP_NAME"
   while (( waited < timeout )); do
@@ -917,10 +1002,19 @@ uninstall_app() {
       run "Cleaning up unused packages" env DEBIAN_FRONTEND=noninteractive apt-get -y autoremove --purge || true
     fi
     rm -f "/etc/apt/sources.list.d/${APP_ID}.list" "/etc/apt/keyrings/${APP_ID}.gpg"
+    run_undo_hooks
   else
     if [[ -f "$APP_ROOT/docker-compose.yml" ]]; then
       if (( purge )); then
         run "Removing the containers and their volumes" dc down -v --remove-orphans || true
+        # Anonymous volumes from images that declare VOLUME but are not mapped
+        # can survive `down -v` if the project was recreated in between.
+        local vols
+        vols=$(docker volume ls -q --filter "label=com.docker.compose.project=sudohomelab-$APP_ID" 2>/dev/null || true)
+        if [[ -n $vols ]]; then
+          # shellcheck disable=SC2086
+          run "Removing leftover volumes" docker volume rm -f $vols || true
+        fi
       else
         run "Removing the containers" dc down --remove-orphans || true
       fi

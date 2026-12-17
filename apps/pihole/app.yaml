@@ -78,20 +78,49 @@ install:
       log:     /var/log/pihole
 
     pre_install:
-      # systemd-resolved holds port 53 on a stock Debian/Ubuntu. This must happen BEFORE the
-      # installer runs or it fails. The engine already has this logic in the DNS stack script:
-      # it disables only the DNS stub listener and keeps the host itself resolving.
+      # systemd-resolved holds port 53 on a stock Debian/Ubuntu. This runs BEFORE
+      # check_ports, since freeing that port is the whole point of it: it disables
+      # only the DNS stub listener and keeps the host itself resolving.
       - free_port_53
       - require_static_ip
+
+    # Pi-hole's --unattended is only unattended if this file already exists.
+    # Without it the installer opens an ncurses dialog asking about the static
+    # IP, finds no terminal, and exits. (Confirmed on the Ubuntu test VM.)
+    pre_files:
+      - path: /etc/pihole/setupVars.conf
+        content: |
+          PIHOLE_INTERFACE=%INTERFACE%
+          IPV4_ADDRESS=%CIDR%
+          IPV6_ADDRESS=
+          PIHOLE_DNS_1=1.1.1.1
+          PIHOLE_DNS_2=1.0.0.1
+          QUERY_LOGGING=true
+          INSTALL_WEB_SERVER=true
+          INSTALL_WEB_INTERFACE=true
+          LIGHTTPD_ENABLED=false
+          CACHE_SIZE=10000
+          DNS_FQDN_REQUIRED=true
+          DNS_BOGUS_PRIV=true
+          DNSMASQ_LISTENING=local
+          BLOCKING_ENABLED=true
 
     post_install_cmd:
       - "pihole setpassword %FTLCONF_webserver_api_password%"
 
     verify:
-      # TODO(pilot): Pi-hole v6 moved configuration from setupVars.conf to pihole.toml and
-      # replaced the old web server with its own embedded one. Confirm on the test LXC that
-      # --unattended + FTLCONF_* env vars is still the supported unattended path on v6,
-      # and that the admin port is settable before first boot rather than after.
+      # SMOKE TEST 2026-12-17 (Ubuntu 26.04, native): the install itself now
+      # completes, but the app does not answer afterwards. Still failing:
+      #   - health: `dig @127.0.0.1 -p 53 pi.hole` returns nothing
+      #   - nothing listening on 53 after the install reports success
+      #   - the installer creates a `pihole` group that the purge leaves behind
+      # Answered by the pilot: `--unattended` alone is NOT enough on v6 (it opens
+      # an ncurses dialog about the static IP), hence pre_files seeding
+      # setupVars.conf; and an ncurses installer needs TERM set over ssh.
+      # Likely next: v6 reads /etc/pihole/pihole.toml, so some of the
+      # setupVars.conf keys above are probably ignored and the listening mode /
+      # web port have to be set there instead. Needs a session with the real v6
+      # install docs open. tested.linux stays null until it passes.
       - "pihole status"
       - "dig @127.0.0.1 doubleclick.net +short"   # should return 0.0.0.0 / NXDOMAIN
 
@@ -102,6 +131,7 @@ install:
 health:
   type: cmd
   cmd: "dig @127.0.0.1 -p %PIHOLE_DNS_PORT% pi.hole +short"
+  needs: [dnsutils]   # Ubuntu ships dig; a bare Debian LXC does not
   timeout: 60
   # An HTTP check on the admin UI is not enough: the UI can be up while DNS is dead,
   # which is the exact failure that takes the network down.

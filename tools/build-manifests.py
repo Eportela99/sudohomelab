@@ -31,7 +31,8 @@ NATIVE_METHODS = {"apt-repo", "apt", "binary", "script", "npm", "pip", "jar",
 # into the catalog but flagged, so we never ship an install command for a
 # recipe the engine cannot run.
 IMPLEMENTED = {"apt-repo", "apt", "script"}
-ENV_SOURCES_RE = re.compile(r"^(detect_tz|host_ip|gen_secret:(hex|urlsafe):\d+)$")
+ENV_SOURCES_RE = re.compile(
+    r"^(detect_tz|host_ip|gen_secret:(hex|urlsafe):\d+|copy:[A-Z0-9_]+)$")
 PRE_HOOKS = {"free_port_53", "require_static_ip"}
 GPU = {"none", "optional", "required"}
 STATUS = {"planned", "beta", "ready"}
@@ -176,6 +177,12 @@ def validate(app_id: str, m: dict, known_cats: set[str]) -> None:
 
     # A volume naming a service must name one that exists.
     svc_names = set((comp.get("services") or {}).keys())
+
+    # An env entry naming a service must name one that exists.
+    for i, e in enumerate(m.get("env") or []):
+        if e.get("service") and svc_names and e["service"] not in svc_names:
+            err(app_id, f"env '{e.get('key')}' references unknown service '{e['service']}'")
+
     for v in m.get("volumes") or []:
         if v.get("service") and svc_names and v["service"] not in svc_names:
             err(app_id, f"volume references unknown service '{v['service']}'")
@@ -263,7 +270,9 @@ def main() -> int:
         "categories": categories,
         "apps": apps,
     }
-    OUT.write_text(json.dumps(bundle, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    # default=str: tested.<platform>.date comes back from YAML as a date object.
+    OUT.write_text(json.dumps(bundle, indent=1, sort_keys=True, default=str) + "\n",
+                   encoding="utf-8")
     print(f"wrote {OUT.relative_to(ROOT)}  ({OUT.stat().st_size:,} bytes)")
     return 0
 

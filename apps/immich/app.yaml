@@ -50,15 +50,24 @@ ports:
 
 # ── Data ─────────────────────────────────────────────────────────────────────
 volumes:
-  - { path: /data,                        dir: library,     description: "Your photos and videos. This is the irreplaceable one." }
-  - { path: /var/lib/postgresql/data,     dir: db,          service: immich-db, description: "Database: albums, faces, search index" }
-  - { path: /cache,                       dir: model-cache, service: immich-machine-learning, description: "Downloaded ML models. Rebuildable." }
+  - { path: /data,                    dir: library,     description: "Your photos and videos. This is the irreplaceable one." }
+  - { path: /var/lib/postgresql/data, dir: db,          service: database, description: "Database: albums, faces, search index" }
+  - { path: /cache,                   dir: model-cache, service: immich-machine-learning, description: "Downloaded ML models. Rebuildable." }
+  # valkey declares VOLUME /data. Map it, or docker makes an anonymous volume
+  # that can survive `down -v` once the project has been recreated.
+  - { path: /data,                    dir: redis,       service: redis, description: "Redis/valkey scratch. Disposable." }
 
 env:
   - { key: TZ, from: detect_tz }
+  # The server talks to the database with DB_*; postgres itself only understands
+  # POSTGRES_*. Same values, different names, so each is pinned to its service.
   - { key: DB_PASSWORD, from: "gen_secret:urlsafe:32", secret: true }
   - { key: DB_USERNAME, value: immich }
   - { key: DB_DATABASE_NAME, value: immich }
+  - { key: POSTGRES_PASSWORD, from: "copy:DB_PASSWORD", secret: true, service: database }
+  - { key: POSTGRES_USER, value: immich, service: database }
+  - { key: POSTGRES_DB, value: immich, service: database }
+  - { key: POSTGRES_INITDB_ARGS, value: "--data-checksums", service: database }
   - key: IMMICH_VERSION
     value: "release"
     description: >-
@@ -79,15 +88,19 @@ install:
 
   compose:
     services:
+      # The service names are upstream's on purpose: immich-server finds the
+      # other two by DNS as "database" and "redis" (its built-in defaults).
+      # Renaming them to immich-db / immich-redis breaks that lookup and the
+      # server never comes up, with nothing obvious in its logs.
       immich-server:
         image: "ghcr.io/immich-app/immich-server:${IMMICH_VERSION}"
         main: true                        # health check and published port belong to this one
-        depends_on: [immich-db, immich-redis]
+        depends_on: [database, redis]
       immich-machine-learning:
         image: "ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION}"
-      immich-redis:
+      redis:
         image: "docker.io/valkey/valkey:8-bookworm"
-      immich-db:
+      database:
         image: "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0"
         # NOT plain postgres. Immich needs the vector-search extension compiled in, and
         # swapping this image for stock postgres breaks search in a way that is painful
@@ -121,8 +134,8 @@ backup:
     Backing up the library alone loses your albums, faces and shared links. Both, or neither.
 
 # ── Status ───────────────────────────────────────────────────────────────────
-status: planned
+status: beta
 tested:
-  linux: null
+  linux: { date: 2026-12-17, modes: [compose], result: pass }
   proxmox: null
   truenas: null

@@ -6,3 +6,6 @@ website/dist
 .env*
 __pycache__/
 *.pyc
+# Smoke-test output: a per-run artifact, not a source of truth. The durable
+# record is tested[] inside each app.yaml.
+dist/smoke-report.json

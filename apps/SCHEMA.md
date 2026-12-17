@@ -119,7 +119,7 @@ from `install.native.data_dirs`.
 ```yaml
 env:
   - key: TZ
-    from: detect_tz        # engine helper: detect_tz | host_ip | gen_secret:hex:32 | gen_secret:urlsafe:24
+    from: detect_tz        # detect_tz | host_ip | gen_secret:hex:32 | copy:OTHER_KEY
   - key: ADMIN_PASSWORD
     prompt: "Admin password"
     secret: true           # never logged, never echoed, written 0600
@@ -131,6 +131,18 @@ env:
 `from:` values are the engine helpers that already exist in `media-stack.sh` (`detect_tz`,
 `host_ip`, `gen_secret`). Anything `secret: true` goes through `sfile` / `ask_secret`, which already
 handle 0600 files and keeping values out of the log.
+
+`from: copy:OTHER_KEY` gives one value two names, which multi-service apps need more often than
+you would think: Immich's postgres is initialised with `POSTGRES_PASSWORD` while its server
+authenticates with `DB_PASSWORD`. Generating both independently produces two different secrets and a
+database nobody can log into. The source must be declared earlier in the list.
+
+An entry may add `service: <name>` to pin it to one compose service. Without it the variable goes to
+every service, which keeps single-service apps simple and puts `TZ` everywhere. **Multi-service apps
+usually need this.** Immich is the example: its server talks to the database through `DB_*`, while
+postgres itself only understands `POSTGRES_*`. Spraying both sets at every service left postgres
+uninitialised and the server with no database — it started, listened on nothing, and said nothing
+useful in its logs.
 
 ---
 
@@ -154,7 +166,7 @@ supplies its arguments.
 | `apt-repo` | `key`, `list`, `packages`, optional `fallback_codename` | Jellyfin, Plex, Caddy, ntfy, Tailscale, Syncthing |
 | `apt` | `packages` | Unbound, Mosquitto |
 | `binary` | `repo`, `asset`, `bin_path`, `systemd` | Beszel, Glance, Gotify, Scrutiny |
-| `script` | `url`, `args`, `pin` | Pi-hole, Ollama, CasaOS |
+| `script` | `url`, `args`, `pin`, optional `pre_files` | Pi-hole, Ollama, CasaOS |
 | `npm` / `pip` / `jar` / `dotnet` | `package`, `runtime`, `systemd` | Node-RED, ESPHome, Komga, the *arr apps |
 | `compose-in-lxc` | — | The declared fallback when `supported: false` |
 
@@ -193,6 +205,22 @@ has no build, it tries `fallback_codename` and says so; if that is missing too i
 *"publishes no packages for ubuntu 'resolute' — install it with Docker instead"*. That turns a
 confusing apt failure into one clear sentence.
 
+`pre_files` writes config an upstream installer reads *before* it runs, because several projects
+only have a real unattended mode once their seed file exists. Pi-hole is the case in point: with no
+`/etc/pihole/setupVars.conf`, `--unattended` still opens an ncurses dialog about the static IP, finds
+no terminal, and exits. Placeholders: `%HOST_IP%`, `%CIDR%`, `%INTERFACE%`, and any env key as
+`%KEY%`. The engine also runs upstream installers with `TERM` set, since an ncurses installer aborts
+over a non-tty ssh otherwise.
+
+`pre_install` hooks run **before the port check**, because freeing a port is often exactly what
+they are for. Pi-hole cannot start until `systemd-resolved` lets go of `:53`, and with the check
+first the install refused before the hook ever ran.
+
+**Any hook that changes the host must have an undo**, run on uninstall. `free_port_53` disables
+systemd-resolved's stub listener, so `unhook_free_port_53` puts it back - otherwise removing Pi-hole
+leaves the machine with no DNS of its own. The smoke test's fingerprint is what caught this: the
+diff showed `- ports: 53` after a purge.
+
 **When native genuinely is not possible, say so and say why:**
 
 ```yaml
@@ -230,6 +258,14 @@ install:
 
 `main: true` marks the service the health check and the published port belong to.
 
+`container_name` is generated as `sudohomelab-<app>-<service>` (or just `sudohomelab-<app>` when the
+service is the app). It has to carry the app id because container names are **global** in Docker: two
+apps that both have a service called `redis` would otherwise fight over one name.
+
+`health.needs` lists packages the check itself requires. Pi-hole verifies itself with `dig`, which
+Ubuntu ships but a bare Debian LXC does not - and without this the failure reads as "the app did not
+come up" rather than "dig is missing".
+
 ---
 
 ## Lifecycle
@@ -241,6 +277,7 @@ health:
   port_var: JELLYFIN_PORT
   expect: 200              # or expect_body: "pong"
   timeout: 90
+  needs: []                # packages the check itself needs, for type: cmd
 
 first_login: >-
   Open the web UI and run the setup wizard. There is no default password.

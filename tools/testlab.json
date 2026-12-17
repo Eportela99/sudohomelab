@@ -1,0 +1,62 @@
+{
+  "_comment": [
+    "The throwaway VMs the smoke-test harness drives. No secrets live here.",
+    "The sudo password comes from $SHL_TEST_PASS or ~/.shl-testlab (never the repo).",
+    "",
+    "Each VM is reset with 'qm rollback <vmid> <snapshot>' before every app, so a",
+    "test can never be contaminated by the one before it. The snapshots were taken",
+    "without vmstate, so a rollback needs a boot (~40-60s).",
+    "",
+    "sudo methods, learned the hard way:",
+    "  root    - no sudo needed",
+    "  askpass - Ubuntu 26.04: 'sudo -S' does NOT work, needs SUDO_ASKPASS + sudo -A",
+    "  stdin   - TrueNAS: /tmp is noexec so askpass cannot run; 'sudo -S -p ' works"
+  ],
+
+  "hypervisor": { "host": "root@100.85.118.112", "name": "VM-Server" },
+
+  "targets": {
+    "linux": {
+      "vmid": 102,
+      "name": "Ubuntu-Server-Test-Lab",
+      "ssh": "elportela99@192.168.1.187",
+      "snapshot": "clean-install",
+      "sudo": "askpass",
+      "adapter": "linux/app.sh",
+      "modes": ["compose", "native"],
+      "default_mode": "compose"
+    },
+    "truenas": {
+      "vmid": 103,
+      "name": "Truenas-Test-Lab",
+      "ssh": "truenas_admin@192.168.1.190",
+      "snapshot": "clean-install",
+      "sudo": "stdin",
+      "adapter": "truenas/app.sh",
+      "modes": ["compose"],
+      "default_mode": "compose",
+      "enabled": false,
+      "_why_disabled": "truenas/app.sh is not written yet. TrueNAS can only ever do compose: its root dataset is mounted read-only, so a native install is impossible by design."
+    },
+    "proxmox": {
+      "vmid": 104,
+      "name": "PVE-Test-Lab",
+      "ssh": "root@192.168.1.194",
+      "snapshot": "clean-install",
+      "sudo": "root",
+      "adapter": "proxmox/app.sh",
+      "modes": ["native", "compose"],
+      "default_mode": "native",
+      "enabled": false,
+      "_why_disabled": "proxmox/app.sh is not written yet."
+    }
+  },
+
+  "fixtures": {
+    "busy-host": {
+      "target": "linux",
+      "snapshot": "busy-host",
+      "_what": "CasaOS holding :80, Samba on :445, Docker already present. Used by --fixture busy-host to prove port-conflict handling on a host that is already busy."
+    }
+  }
+}

@@ -169,6 +169,11 @@ ui_interactive && { ui_confirm "Install $APP_NAME?" yes || die "Nothing was inst
 # ── Install ───────────────────────────────────────────────────────────────────
 install_deps
 check_disk
+
+# Before check_ports: a native pre-install hook may be what frees the port
+# the app needs (Pi-hole and :53).
+[[ $MODE == native ]] && native_pre_install || true
+
 check_ports
 load_env
 prepare_folders
