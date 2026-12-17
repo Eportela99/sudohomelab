@@ -368,7 +368,13 @@
      ],
      "result": "pass"
     },
-    "proxmox": null,
+    "proxmox": {
+     "date": "2026-12-17",
+     "modes": [
+      "native"
+     ],
+     "result": "pass"
+    },
     "truenas": {
      "date": "2026-12-17",
      "modes": [
