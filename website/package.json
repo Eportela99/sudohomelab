@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "readmes": "node scripts/project-readmes.mjs",
     "models": "node scripts/sync-models.mjs",
-    "prebuild": "node scripts/sync-models.mjs",
+    "catalog": "node scripts/sync-catalog.mjs",
+    "prebuild": "node scripts/sync-models.mjs && node scripts/sync-catalog.mjs",
     "test:advisor": "node scripts/test-advisor.mjs"
   },
   "dependencies": {

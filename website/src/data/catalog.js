@@ -7,7 +7,11 @@
 // icon:   slug from https://github.com/homarr-labs/dashboard-icons (falls back to a monogram)
 // min:    rough minimum resources, used by the advisor  { ram: GB, cpu: cores, gpu?: bool }
 
+import { MANIFESTS } from './apps.generated'
+
 const ALL = ['proxmox', 'linux', 'truenas', 'windows', 'macos']
+// The per-app engine covers these three (locked 2026-12-17).
+const ENGINE_PLATFORMS = ['proxmox', 'linux', 'truenas']
 const SERVER = ['proxmox', 'linux', 'truenas']
 
 // Shared by Pi-hole, Unbound and Nginx Proxy Manager: one script installs all three.
@@ -801,7 +805,33 @@ export const EXTRA_NODES = {
   'mistral:7b': { name: 'Mistral 7B' }, 'nomic-embed-text': { name: 'Nomic Embed' },
 }
 
-export const ALL_APPS = CATEGORIES.flatMap((c) => c.apps.map((a) => ({ ...a, category: c.id, folder: c.folder, accent: c.accent })))
+// Apps that have a manifest in apps/<id>/app.yaml are driven by the install
+// engine, and the manifest is then the truth: the engine reads it to do the
+// install, so the page must not claim anything different. The hand-written
+// entry keeps its prose and its place in the category's stack diagram.
+// Everything else on this page is unchanged -- the site is still stack-first.
+function mergeManifest(a) {
+  const m = MANIFESTS[a.id]
+  if (!m) return a
+  return {
+    ...a,
+    manifest: m,
+    status: m.status,                       // written by the smoke-test harness
+    platforms: ENGINE_PLATFORMS,            // Windows/macOS are out of catalog scope
+    ports: m.ports.length ? m.ports.map((p) => p.port) : a.ports,
+    min: {
+      ...a.min,
+      ram: m.resources.ram_mb ? m.resources.ram_mb / 1024 : a.min.ram,
+      cpu: m.resources.cores || a.min.cpu,
+      gpu: m.needs.gpu === 'required' || m.needs.gpu === 'optional' || a.min.gpu,
+    },
+    uninstall: m.uninstall?.keep ? m.uninstall : a.uninstall,
+  }
+}
+
+export const ALL_APPS = CATEGORIES.flatMap((c) =>
+  c.apps.map((a) => mergeManifest({ ...a, category: c.id, folder: c.folder, accent: c.accent })),
+)
 export const appById = Object.fromEntries(ALL_APPS.map((a) => [a.id, a]))
 export const categoryById = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]))
 export const STACKS = CATEGORIES.filter((c) => c.stack).map((c) => ({ ...c.stack, category: c.id, folder: c.folder, accent: c.accent }))

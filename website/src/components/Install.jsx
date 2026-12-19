@@ -211,3 +211,171 @@ export function OfficialInstall({ app, accent }) {
     </div>
   )
 }
+
+// ── Per-app engine installs ───────────────────────────────────────────────
+// One script per platform, forever: the app id is an argument, not a path.
+// That is the whole point of core/engine.sh -- `--app=jellyfin` runs the same
+// generic installer with Jellyfin's manifest loaded.
+const ADAPTER = { linux: 'linux/app.sh', proxmox: 'proxmox/app.sh', truenas: 'truenas/app.sh' }
+// Locked 2026-12-17: the per-app catalog is Linux, TrueNAS and Proxmox only.
+const ENGINE_PLATFORMS = ['proxmox', 'linux', 'truenas']
+
+const MODE_LABEL = { compose: 'Docker', native: 'System service' }
+// Reads inside a sentence, where the button label does not: "verified ... as a
+// Docker container", not "as docker".
+const MODE_PHRASE = { compose: 'a Docker container', native: 'a system service' }
+
+export function EngineInstall({ app, accent }) {
+  const m = app.manifest
+  const { platform, setPlatform } = usePlatform()
+  const [wanted, setWanted] = useState(null)
+  const [action, setAction] = useState('install')
+
+  const p = platformById[platform]
+  const onEngine = ENGINE_PLATFORMS.includes(platform)
+
+  // Which recipes this platform can run. TrueNAS is containers only and that is
+  // not a gap: SCALE mounts its root dataset read-only, so there is nowhere to
+  // install a service. Proxmox defaults to native -- one LXC per app -- and
+  // falls back to Docker-in-LXC for the apps with no native path.
+  const choices = !onEngine ? [] : platform === 'truenas' ? ['compose'] : m.install.native ? ['native', 'compose'] : ['compose']
+  const platformDefault = platform === 'proxmox' ? 'native' : 'compose'
+
+  // The harness writes `tested`, nothing else does. An untested platform/mode
+  // gets no command: that is rule 4, and it is why this reads the data instead
+  // of a hand-kept list.
+  const t = m.tested?.[platform]
+  const passed = t && t.result === 'pass' ? (t.modes || []).filter((c) => choices.includes(c)) : []
+
+  // Open on a recipe that actually has a command. Pi-hole is the case in point:
+  // native is its primary method and Docker is the alternative, so defaulting
+  // Linux to Docker showed "not verified" on an app that installs fine one tab
+  // over. An explicit choice always wins, even an untested one -- saying so is
+  // the point of the panel.
+  const mode = choices.includes(wanted)
+    ? wanted
+    : passed.includes(platformDefault)
+      ? platformDefault
+      : passed[0] || (choices.includes(platformDefault) ? platformDefault : choices[0])
+  const verified = passed.includes(mode)
+
+  const flags = [['app', app.id]]
+  // native is implicit on Proxmox and impossible on TrueNAS, so the flag is
+  // only ever needed to ASK for something other than the platform's default.
+  if (mode === 'native' && platform === 'linux') flags.push(['native', true])
+  if (mode === 'compose' && platform === 'proxmox' && m.install.native) flags.push(['docker', true])
+  if (action !== 'install') flags.push(['uninstall', true])
+  if (action === 'purge') flags.push(['purge', true])
+
+  const shown = onEngine ? p.cmd(ADAPTER[platform], flags) : ''
+  const danger = action !== 'install'
+  const verifiedElsewhere = Object.entries(m.tested || {})
+    .filter(([, v]) => v && v.result === 'pass')
+    .map(([id]) => id)
+
+  if (!onEngine) {
+    return (
+      <div className="install" style={{ '--accent': accent }}>
+        <PlatformSwitcher supported={ENGINE_PLATFORMS} compact />
+        <div className="install-na">
+          <strong>{app.name} installs on Linux, TrueNAS and Proxmox.</strong>
+          <span>
+            Windows and macOS aren’t part of the app catalog. Pick{' '}
+            {ENGINE_PLATFORMS.map((id) => (
+              <button key={id} className="link" onClick={() => setPlatform(id)}>
+                {platformById[id].name}
+              </button>
+            ))}
+          </span>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="install" style={{ '--accent': accent }}>
+      <PlatformSwitcher supported={ENGINE_PLATFORMS} compact />
+
+      {choices.length > 1 && (
+        <div className="actions" role="tablist" aria-label="How to install it">
+          {choices.map((c) => (
+            <button key={c} role="tab" aria-selected={mode === c} className={`action ${mode === c ? 'on' : ''}`} onClick={() => setWanted(c)}>
+              {MODE_LABEL[c]}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {verified ? (
+        <>
+          <div className="actions" role="tablist" aria-label="What to do">
+            {['install', 'uninstall', 'purge'].map((a) => (
+              <button key={a} role="tab" aria-selected={action === a} className={`action ${a !== 'install' ? 'danger' : ''} ${action === a ? 'on' : ''}`} onClick={() => setAction(a)}>
+                {a === 'install' ? <Icon.Download /> : <Icon.Trash />}
+                {a === 'install' ? 'Install' : a === 'uninstall' ? 'Uninstall' : 'Uninstall + delete data'}
+              </button>
+            ))}
+          </div>
+          <div className={`cmd ${danger ? 'danger' : ''}`} key={platform + shown}>
+            <span className="cmd-shell">$</span>
+            <code className="cmd-text">{highlight(shown)}</code>
+            <CopyButton text={shown} />
+          </div>
+          {danger && (
+            <p className="uninstall-note">
+              {action === 'purge'
+                ? m.uninstall.purge || 'Removes the app and deletes its data.'
+                : m.uninstall.keep || 'Removes the app and keeps its data, so installing again brings it back as it was.'}{' '}
+              {m.uninstall.safe && <strong>{m.uninstall.safe}</strong>} It asks before removing anything.
+            </p>
+          )}
+          <p className="install-verified">
+            ✓ Verified on {p.name} as {MODE_PHRASE[mode]} on {t.date} by <code>tools/smoke-test.py</code>.
+          </p>
+        </>
+      ) : (
+        <div className="install-soon">
+          <strong>Not verified on {p.name} yet{choices.length > 1 ? ` as ${MODE_PHRASE[mode]}` : ''}.</strong>{' '}
+          {verifiedElsewhere.length > 0 ? (
+            <>
+              Verified on:{' '}
+              {verifiedElsewhere.map((id) => (
+                <button key={id} className="link" onClick={() => setPlatform(id)}>
+                  {platformById[id].name}
+                </button>
+              ))}
+              . A command appears here once the smoke test passes on {p.name}.
+            </>
+          ) : (
+            <>No platform has passed the smoke test yet, so there is no install command to give you.</>
+          )}
+        </div>
+      )}
+
+      {platform === 'proxmox' && !m.install.native && (
+        <p className="install-official">
+          No native install exists for {app.name}: {m.install.reason} It runs in Docker inside the container instead, and the installer says so before it starts.
+        </p>
+      )}
+      {platform === 'truenas' && (
+        <p className="install-official">
+          TrueNAS runs it as a Custom App with its settings in <code>&lt;pool&gt;/apps/{app.id}</code>. A system install isn’t possible on SCALE — its root dataset is read-only.
+        </p>
+      )}
+
+      <div className="install-foot">
+        <span className="install-note">
+          <AppIcon icon={p.icon} name={p.short} size={14} /> {p.note}
+        </span>
+        <span className="install-actions">
+          <a className="btn-ghost sm" href={`${GITHUB_REPO}/blob/main/apps/${app.id}/app.yaml`} target="_blank" rel="noreferrer">
+            <Icon.GitHub /> Manifest
+          </a>
+          <a className="btn-ghost sm" href={`${GITHUB_REPO}/blob/main/${ADAPTER[platform]}`} target="_blank" rel="noreferrer">
+            <Icon.GitHub /> Installer
+          </a>
+        </span>
+      </div>
+    </div>
+  )
+}

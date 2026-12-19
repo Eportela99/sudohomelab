@@ -168,7 +168,7 @@ supplies its arguments.
 | `apt-repo` | `key`, `list`, `packages`, optional `fallback_codename` | Jellyfin, Plex, Caddy, ntfy, Tailscale, Syncthing |
 | `apt` | `packages` | Unbound, Mosquitto |
 | `binary` | `repo`, `asset`, `bin_path`, `systemd` | Beszel, Glance, Gotify, Scrutiny |
-| `script` | `url`, `args`, `pin`, optional `pre_files` | Pi-hole, Ollama, CasaOS |
+| `script` | `url`, `args`, `pin`, **`uninstall_cmd`**, optional `pre_files` | Pi-hole, Ollama, CasaOS |
 | `npm` / `pip` / `jar` / `dotnet` | `package`, `runtime`, `systemd` | Node-RED, ESPHome, Komga, the *arr apps |
 | `compose-in-lxc` | — | The declared fallback when `supported: false` |
 
@@ -227,6 +227,36 @@ first the install refused before the hook ever ran.
 systemd-resolved's stub listener, so `unhook_free_port_53` puts it back - otherwise removing Pi-hole
 leaves the machine with no DNS of its own. The smoke test's fingerprint is what caught this: the
 diff showed `- ports: 53` after a purge.
+
+### `uninstall_cmd` - required for the `script` method
+
+```yaml
+    uninstall_cmd:
+      - "yes | pihole uninstall"
+```
+
+The generic native uninstall disables `service` and apt-purges `packages`. That is a complete
+removal for `apt` and `apt-repo`, and **nothing at all** for `script`: a script install declares no
+packages, so the engine has no list to purge and the upstream installer's files, users, groups and
+units all survive a purge. Pi-hole's smoke test showed the visible edge of it - `+ groups: pihole`
+left behind - but `/etc/pihole`, `/etc/.pihole`, `/opt/pihole`, `/usr/local/bin/pihole`, the FTL
+unit and the sudoers drop-in were all still there too.
+
+So for `method: script` the validator **errors** without it. Write the project's own uninstaller:
+it is the only thing that knows what its installer did.
+
+- Runs **first**, before the service is disabled or any package is purged. An uninstaller that
+  finds its own service already gone tends to stop half way.
+- Same expansion as `post_install_cmd` (env keys, port vars, `%MEDIA_GROUP%`) and the same
+  `{cmd, when}` form. `load_env` does **not** run on the uninstall path, so an env placeholder has
+  no value there and the engine warns rather than passing a literal `%KEY%` to the shell.
+- Runs with `TERM` and `DEBIAN_FRONTEND=noninteractive`, like `native_script`.
+- **Expect to pipe `yes` into it.** Upstream uninstallers routinely ask y/N with no unattended
+  flag - Pi-hole's asks twice.
+- A failure warns and carries on. The rest of the uninstall still has to happen.
+
+Our own hooks are still ours to undo: `uninstall_cmd` handles what *upstream* installed,
+`run_undo_hooks` handles what *we* changed (see `free_port_53` above). Pi-hole needs both.
 
 **When native genuinely is not possible, say so and say why:**
 
@@ -356,20 +386,15 @@ install command, which makes it impossible to ship an untested app by accident.
 - **One `data_dirs` map is enough** so far (Jellyfin scatters state across four paths and fits).
 - **Repos must be distro-aware** — see the placeholder table above. This was the one real design
   hole the pilots found.
+- **A `script` install needs the project's own uninstaller.** `uninstall_cmd`, run before
+  anything else and required by the validator. See the section above.
 - **Installs must be idempotent on ports.** A reinstall saw its own running container on 8096 and
   politely moved to 8097. The engine now re-adopts the ports in `state.json`.
 
 ## Still open
 
-- **A `script`-method app has no real uninstall.** The native uninstall path disables the service
-  and apt-purges `packages`, but a script install declares no packages, so nothing removes what the
-  upstream installer put on the machine. Pi-hole's smoke test caught the visible edge of this
-  (`+ groups: pihole` left behind after a purge), but the files are still there too. The schema
-  needs `install.native.uninstall_cmd` - the upstream project's own uninstaller, e.g.
-  `pihole uninstall` - and the engine needs to run it. **Do this before adding any other
-  script-method app** (Ollama and CasaOS are both on the shortlist).
 - `binary`, `npm`, `pip`, `jar` and `dotnet` handlers are **not implemented yet** — manifests using
   them validate with a warning and the installer refuses with a clear message. Build them when the
   first app needs one.
-- No smoke-test harness yet, so `tested:` is still null everywhere. Nothing may claim a platform
+- `tested:` is written by `tools/smoke-test.py` and by nothing else. Nothing may claim a platform
   until the harness fills it in.

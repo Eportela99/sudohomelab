@@ -113,43 +113,41 @@ install:
       - "pihole-FTL --config webserver.port '%PIHOLE_WEB_PORT%o,[::]:%PIHOLE_WEB_PORT%o'"
       - "systemctl restart pihole-FTL"
 
+    # Pi-hole's own uninstaller, run before the engine touches anything. A
+    # script-method install declares no packages, so this is the ONLY thing that
+    # knows what the upstream installer put here: the pihole-meta package,
+    # /etc/pihole, /etc/.pihole, /opt/pihole, the pihole user AND group, the FTL
+    # unit, /usr/local/bin/pihole, the sudoers drop-in and the logrotate config.
+    # It also restores its own systemd-resolved backup.
+    #
+    # There is no unattended flag and there is no plan for one upstream: it asks
+    # y/N twice (once to confirm, once about the FTL override directory), which
+    # is why this pipes `yes` into it.
+    uninstall_cmd:
+      - "yes | pihole uninstall"
+
     verify:
-      # 2026-12-17 PROXMOX (Debian 13): PASSES, 11/11. The v6 fix was real -
-      # the web port goes through `pihole-FTL --config webserver.port`, not
-      # setupVars.conf.
+      # 2026-12-18: PASSES 11/11 on BOTH Proxmox (Debian 13 LXC) and Ubuntu 26.04,
+      # native. Everything below is settled; the history is in git.
       #
-      # 2026-12-17 UBUNTU 26.04: still fails, two things, and they are NOT the
-      # same bug as before:
-      #   1. health check never reports up, though 53 answers on Debian with
-      #      identical config. Ubuntu-specific; compare `pihole status` and
-      #      pihole.toml between the two.
-      #   2. purge leaves `groups: pihole` behind AND does not restore
-      #      systemd-resolved's stub (`- ports: 53`), because a script-method
-      #      app declares no packages, so the native uninstall has nothing to
-      #      remove. Needs install.native.uninstall_cmd (see SCHEMA.md).
+      # What it took, in the order the pilots found it:
+      #   1. `--unattended` is not unattended on v6 without a seeded
+      #      /etc/pihole/setupVars.conf -- it opens an ncurses dialog about the
+      #      static IP, finds no terminal and exits. Hence pre_files, and TERM.
+      #   2. v6 keeps the WEB PORT in pihole.toml and ignores the INSTALL_WEB_*
+      #      keys in setupVars.conf, so the admin UI stayed on :80. Fixed with
+      #      `pihole-FTL --config webserver.port` as a post_install_cmd.
+      #   3. Engine bugs hiding behind it, both now fixed and both shared:
+      #      the port-53 hook did not recognise its own service on reinstall,
+      #      and %PORT% vars were not substituted in post_install_cmd/pre_files.
+      #   4. The purge left /etc/pihole, /opt/pihole and the `pihole` user and
+      #      group behind -- a script install declares no packages, so there was
+      #      nothing for the generic uninstall to remove. Fixed by uninstall_cmd
+      #      above (`yes | pihole uninstall`).
       #
-      # OLDER, now superseded:
-      # SMOKE TEST 2026-12-17, PROXMOX (Debian 13 LXC): a real step forward -
-      # `systemctl is-active/is-enabled pihole-FTL` both PASS there, so the
-      # native install genuinely works on Debian. What still fails is a port
-      # check, almost certainly the ADMIN UI: v6 keeps the web server's port in
-      # pihole.toml, so the INSTALL_WEB_* / port keys we seed into
-      # setupVars.conf are being ignored and it is still on :80, not :8080.
-      # Next session: set the web port (and DNSMASQ_LISTENING) via pihole.toml
-      # or `pihole-FTL --config`, not setupVars.
-      #
-      # SMOKE TEST 2026-12-17 (Ubuntu 26.04, native): the install itself now
-      # completes, but the app does not answer afterwards. Still failing:
-      #   - health: `dig @127.0.0.1 -p 53 pi.hole` returns nothing
-      #   - nothing listening on 53 after the install reports success
-      #   - the installer creates a `pihole` group that the purge leaves behind
-      # Answered by the pilot: `--unattended` alone is NOT enough on v6 (it opens
-      # an ncurses dialog about the static IP), hence pre_files seeding
-      # setupVars.conf; and an ncurses installer needs TERM set over ssh.
-      # Likely next: v6 reads /etc/pihole/pihole.toml, so some of the
-      # setupVars.conf keys above are probably ignored and the listening mode /
-      # web port have to be set there instead. Needs a session with the real v6
-      # install docs open. tested.linux stays null until it passes.
+      # The last 'Ubuntu still fails' was never Pi-hole: the harness matched
+      # `is (up|listening|answered)` and the engine printed 'Pi-hole answered',
+      # with no 'is'. The app had been working; the assertion was wrong.
       - "pihole status"
       - "dig @127.0.0.1 doubleclick.net +short"   # should return 0.0.0.0 / NXDOMAIN
 
@@ -185,6 +183,6 @@ backup:
 # ── Status ───────────────────────────────────────────────────────────────────
 status: beta
 tested:
-  linux: null
-  proxmox: { date: 2026-12-17, modes: [native], result: pass }
+  linux: { date: 2026-12-18, modes: [native], result: pass }
+  proxmox: { date: 2026-12-18, modes: [native], result: pass }
   truenas: null

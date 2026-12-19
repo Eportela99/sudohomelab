@@ -330,7 +330,11 @@ def run_app(app_id: str, platform: str, mode: str, args) -> Result:
 
     # 2 ── it is actually answering
     if health:
-        ok = bool(re.search(r"is (up|listening|answered)", out))
+        # Anchored to the app's own display name on purpose. The Proxmox
+        # adapter prints "Container <id> is up at <ip>", which satisfied a bare
+        # "is (up|listening)" -- so this step passed on Proxmox without the
+        # health check having reported anything at all.
+        ok = bool(re.search(rf"{re.escape(m['name'])} is (up|listening)", out))
         r.step("health check reported up", ok, out[-400:])
 
     # 3 ── the port is really open, independently of what the installer said
@@ -426,7 +430,8 @@ def test_published(app_id: str, platform: str) -> Result:
     cmd = f'bash -c "$(curl -fsSL {RAW}/{tgt["adapter"]})" _ --app={app_id} --yes'
     rc, out = ssh_sudo(tgt, cmd)
     r.step("curl | sudo bash install", rc == 0, out[-600:])
-    r.step("health check reported up", bool(re.search(r"is (up|listening|answered)", out)), out[-300:])
+    r.step("health check reported up",
+           bool(re.search(rf"{re.escape(load_app(app_id)['name'])} is (up|listening)", out)), out[-300:])
     ssh_sudo(tgt, f'bash -c "$(curl -fsSL {RAW}/{tgt["adapter"]})" _ --app={app_id} --uninstall --purge --yes')
     return r
 
@@ -572,6 +577,16 @@ def main() -> int:
 
     if not args.no_record and not args.keep and not args.no_rollback:
         record(results)
+        # record() writes tested[] into the manifests, so the bundle built at the
+        # top of this run is now a version behind -- and the bundle is what the
+        # installers fetch and what the site reads. Rebuild it, or the results
+        # just recorded are invisible to everything downstream.
+        rc, out = sh([sys.executable, str(ROOT / "tools" / "build-manifests.py")], 300)
+        if rc == 0:
+            print(f"{C_DIM}    rebuilt dist/apps.json with the new tested[]{C_OFF}")
+        else:
+            print(f"{C_BAD}  could not rebuild dist/apps.json after recording{C_OFF}")
+            print(out)
     elif not args.no_record:
         print(f"{C_WARN}  not recording tested[]: --keep/--no-rollback means the run was not clean{C_OFF}")
 

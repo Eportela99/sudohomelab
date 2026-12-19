@@ -51,13 +51,17 @@ More, including Proxmox and TrueNAS: [Self_Hosted_Cloud/README.md](Self_Hosted_C
 
 ## Website
 
-The site lives in `website/` (Vite + React). Everything on it is driven by `website/src/data/catalog.js`.
+The site lives in `website/` (Vite + React). The stack scripts, categories and wiring diagrams are
+driven by `website/src/data/catalog.js`. Per-app installs come from the app manifests instead:
+`apps/<id>/app.yaml` is compiled into `dist/apps.json`, and the site reads that, so an app's ports,
+resources and the platforms it is **tested** on are never typed twice.
 
 ```bash
 cd website
 npm install
 npm run dev
 npm run readmes   # regenerate the project folders' READMEs from the catalog
+npm run catalog   # pull dist/apps.json into the site (npm run build does this too)
 ```
 
 ## Read before you run

@@ -492,6 +492,9 @@
      ],
      "service": "pihole-FTL",
      "supported": true,
+     "uninstall_cmd": [
+      "yes | pihole uninstall"
+     ],
      "url": "https://install.pi-hole.net",
      "verify": [
       "pihole status",
@@ -559,9 +562,15 @@
     "network"
    ],
    "tested": {
-    "linux": null,
+    "linux": {
+     "date": "2026-12-18",
+     "modes": [
+      "native"
+     ],
+     "result": "pass"
+    },
     "proxmox": {
-     "date": "2026-12-17",
+     "date": "2026-12-18",
      "modes": [
       "native"
      ],

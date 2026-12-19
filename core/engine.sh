@@ -555,6 +555,27 @@ env_value() {
   done
 }
 
+# Every string a manifest hands to the shell -- pre_files content,
+# post_install_cmd, uninstall_cmd -- goes through this one pass, so a
+# placeholder can never work in one hook and be ignored in another.
+#
+# Ports need their own loop: check_ports resolves them into PORT_VARS, not into
+# ENV_KEYS, and missing that is exactly how a literal %PIHOLE_WEB_PORT% reached
+# pihole-FTL, which quietly kept its default port.
+expand_placeholders() {
+  local s=$1 k
+  s=${s//%MEDIA_GROUP%/${MEDIA_GROUP:-media}}
+  for k in "${ENV_KEYS[@]:-}"; do
+    [[ -n $k ]] || continue
+    s=${s//%$k%/$(env_value "$k")}
+  done
+  for k in "${PORT_VARS[@]:-}"; do
+    [[ -n $k ]] || continue
+    s=${s//%$k%/${!k}}
+  done
+  printf '%s' "$s"
+}
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  Compose rendering
 # ══════════════════════════════════════════════════════════════════════════════
@@ -840,12 +861,7 @@ native_pre_files() {
     content=${content//%HOST_IP%/$ip}
     content=${content//%INTERFACE%/${iface:-eth0}}
     content=${content//%CIDR%/${cidr:-$ip/24}}
-    for k in "${ENV_KEYS[@]}"; do
-      content=${content//%$k%/$(env_value "$k")}
-    done
-    for k in "${PORT_VARS[@]}"; do
-      content=${content//%$k%/${!k}}
-    done
+    content=$(expand_placeholders "$content")
     mkdir -p "$(dirname "$path")"
     printf '%s\n' "$content" >"$path"
     chmod 644 "$path"
@@ -901,17 +917,49 @@ native_post_install() {
       cmd=$raw
     fi
     [[ -n $cmd ]] || continue
-    # Expand the placeholders the schema defines.
-    cmd=${cmd//%MEDIA_GROUP%/${MEDIA_GROUP:-media}}
-    local k
-    for k in "${ENV_KEYS[@]}"; do
-      cmd=${cmd//%$k%/$(env_value "$k")}
-    done
-    # Ports are resolved by check_ports, not env, so they need their own pass.
-    for k in "${PORT_VARS[@]}"; do
-      cmd=${cmd//%$k%/${!k}}
-    done
+    cmd=$(expand_placeholders "$cmd")
     run "Post-install step $((i + 1))" bash -c "$cmd" || warn "Post-install step $((i + 1)) did not succeed — carrying on."
+  done
+}
+
+# The upstream project's own uninstaller, run before we touch anything.
+#
+# Why this has to exist: the native uninstall disables the service and
+# apt-purges `packages`, but a script-method app declares NO packages -- the
+# upstream installer put files, a user, a group and a unit on the machine and
+# only its own uninstaller knows about them. Without this, removing Pi-hole
+# left /etc/pihole, /opt/pihole, the `pihole` user and group and the FTL unit
+# behind, and the smoke test's fingerprint showed `+ groups: pihole`.
+#
+# It runs FIRST, while the app is still fully installed: an uninstaller that
+# finds its own service already gone tends to bail out half way.
+native_uninstall_cmd() {
+  local n i raw cmd when ucmd
+  n=$(mf '.install.native.uninstall_cmd' '[]' |
+      python3 -c 'import json,sys; d=sys.stdin.read().strip(); print(len(json.loads(d)) if d else 0)')
+  (( n )) || return 0
+  for ((i = 0; i < n; i++)); do
+    raw=$(mf ".install.native.uninstall_cmd[$i]")
+    # An entry is either a plain string or {cmd, when}, same as post_install_cmd.
+    if [[ $raw == \{* ]]; then
+      cmd=$(mf ".install.native.uninstall_cmd[$i].cmd")
+      when=$(mf ".install.native.uninstall_cmd[$i].when")
+      [[ $when == gpu && ${SHL_GPU:-0} != 1 ]] && continue || true
+    else
+      cmd=$raw
+    fi
+    [[ -n $cmd ]] || continue
+    cmd=$(expand_placeholders "$cmd")
+    # load_env does not run on the uninstall path, so a manifest leaning on an
+    # env key would otherwise pass the literal %KEY% straight to the shell.
+    [[ $cmd == *%*%* ]] &&
+      warn "Uninstall step $((i + 1)) still has an unexpanded placeholder: $cmd" || true
+    # Same environment as native_script: these are upstream scripts, several are
+    # ncurses, and several ask y/N with no unattended flag -- which is why a
+    # manifest pipes `yes` into them.
+    ucmd=(env TERM="${TERM:-xterm}" DEBIAN_FRONTEND=noninteractive bash -c "$cmd")
+    run "$APP_NAME's own uninstaller ($((i + 1))/$n)" "${ucmd[@]}" ||
+      warn "The upstream uninstaller did not finish cleanly - carrying on with the rest."
   done
 }
 
@@ -964,10 +1012,12 @@ wait_healthy() {
         (exec 3<>"/dev/tcp/127.0.0.1/${!port_var}") 2>/dev/null &&
           { exec 3>&-; printf '\r  %s✓%s %s is listening on %s\n' "$C_GREEN" "$C_RESET" "$APP_NAME" "${!port_var}"; return 0; } ;;
       cmd)
-        local c=${cmd//%${port_var}%/${!port_var}}
-        c=${c//\%PIHOLE_DNS_PORT\%/${!port_var}}
+        # Same expansion as every other manifest string. This used to carry a
+        # hardcoded %PIHOLE_DNS_PORT% - an app name in the engine, against rule 1,
+        # and correct only while that happened to be the app's first port.
+        local c; c=$(expand_placeholders "$cmd")
         bash -c "$c" >/dev/null 2>&1 &&
-          { printf '\r  %s✓%s %s answered\n' "$C_GREEN" "$C_RESET" "$APP_NAME"; return 0; } ;;
+          { printf '\r  %s✓%s %s is up (its own check answered)\n' "$C_GREEN" "$C_RESET" "$APP_NAME"; return 0; } ;;
     esac
     printf '.'
     sleep 3; waited=$((waited + 3))
@@ -1042,6 +1092,7 @@ uninstall_app() {
   ui_interactive && { ui_confirm "Carry on?" no || die "Nothing was removed."; }
 
   if [[ $mode == native ]]; then
+    native_uninstall_cmd
     svc=$(mf '.install.native.service')
     [[ -n $svc ]] && run "Stopping $svc" systemctl disable --now "$svc" || true
     local pkgs; pkgs=$(mf '.install.native.packages[]' | tr '\n' ' ')

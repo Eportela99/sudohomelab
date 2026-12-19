@@ -148,6 +148,12 @@ def validate(app_id: str, m: dict, known_cats: set[str]) -> None:
             err(app_id, "install.native.packages is required for apt")
         if method == "script" and not nat.get("url"):
             err(app_id, "install.native.url is required for script")
+        # A script install declares no packages, so the generic uninstall path
+        # (disable the service, apt-purge `packages`) has nothing to remove and
+        # the upstream installer's files, users and groups survive a purge.
+        if method == "script" and not nat.get("uninstall_cmd"):
+            err(app_id, "install.native.uninstall_cmd is required for script "
+                        "(nothing else can undo what the upstream installer did)")
         for hook in nat.get("pre_install") or []:
             if hook not in PRE_HOOKS:
                 err(app_id, f"unknown pre_install hook '{hook}'")
