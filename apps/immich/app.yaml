@@ -137,5 +137,5 @@ backup:
 status: beta
 tested:
   linux: { date: 2026-12-17, modes: [compose], result: pass }
-  proxmox: null
+  proxmox: { date: 2026-12-19, modes: [compose], result: pass }
   truenas: { date: 2026-12-17, modes: [compose], result: pass }

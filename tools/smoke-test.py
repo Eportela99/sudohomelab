@@ -278,6 +278,16 @@ def px_container(tgt: dict, app_id: str) -> tuple[str, str]:
     return vals.get("CTID", ""), vals.get("CT_IP", "")
 
 
+def px_ct_exists(tgt: dict, ctid: str) -> bool:
+    """Ask Proxmox, never the .proxmox file: that file lives in $HOST_SETTINGS,
+    which an uninstall-keeping-data deliberately leaves behind, so it still
+    names a container long after the container is gone."""
+    if not ctid:
+        return False
+    rc, _ = ssh_sudo(tgt, f"pct config {shlex.quote(ctid)} >/dev/null 2>&1", 60)
+    return rc == 0
+
+
 def install_cmd(tgt: dict, app_id: str, mode: str, extra: str = "") -> str:
     # Absolute, because "~" becomes /root the moment sudo is involved and the
     # tree was staged into the login user's home.
@@ -301,6 +311,28 @@ def stage_repo(tgt: dict) -> None:
                          stdin=tar.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     tar.stdout.close()
     p.communicate(timeout=300)
+
+
+def listening_ports(tgt: dict, platform: str, app_id: str, ports: list) -> tuple:
+    """Which of the app's declared ports are really open, asked of the machine
+    that actually runs it. On Proxmox that is inside the LXC: the container has
+    its own netns and the host cannot see any of it.
+
+    Returns (open_ports, raw_output). An empty set with output is a real
+    answer (nothing listening); an empty set with no output means we could not
+    ask, which the caller must not read as success."""
+    if not ports:
+        return set(), ""
+    checks = " ; ".join(f"ss -Hltn 'sport = :{p}' | grep -q . && echo {p}:open || echo {p}:CLOSED"
+                        for p in ports)
+    if platform == "proxmox":
+        ctid, _ = px_container(tgt, app_id)
+        if not ctid:
+            return set(), ""
+        _, out = ssh_sudo(tgt, f"pct exec {ctid} -- sh -c {shlex.quote(checks)}", 120)
+    else:
+        _, out = ssh(tgt["ssh"], checks, 60)
+    return {int(x.split(":")[0]) for x in re.findall(r"\d+:open", out)}, out
 
 
 def run_app(app_id: str, platform: str, mode: str, args) -> Result:
@@ -338,20 +370,12 @@ def run_app(app_id: str, platform: str, mode: str, args) -> Result:
         r.step("health check reported up", ok, out[-400:])
 
     # 3 ── the port is really open, independently of what the installer said
+    open_before = set()
     if ports:
-        checks = " ; ".join(f"ss -Hltn 'sport = :{p}' | grep -q . && echo {p}:open || echo {p}:CLOSED"
-                            for p in ports)
-        if platform == "proxmox":
-            ctid, ip = px_container(tgt, app_id)
-            if not ctid:
-                r.step("ports listening", False, "no .proxmox file: the adapter never recorded a container")
-            else:
-                _, pout = ssh_sudo(tgt, f"pct exec {ctid} -- sh -c {shlex.quote(checks)}", 120)
-                r.step("ports listening (in the container)", "CLOSED" not in pout and pout.strip() != "",
-                       pout.strip() or "no output from pct exec")
-        else:
-            _, pout = ssh(tgt["ssh"], checks, 60)
-            r.step("ports listening", "CLOSED" not in pout, pout.strip())
+        open_before, pout = listening_ports(tgt, platform, app_id, ports)
+        label = "ports listening (in the container)" if platform == "proxmox" else "ports listening"
+        r.step(label, bool(pout.strip()) and "CLOSED" not in pout,
+               pout.strip() or "could not ask the machine which ports are open")
 
     # 4 ── native: the service is enabled so it survives a reboot
     if mode == "native" and svc:
@@ -365,9 +389,27 @@ def run_app(app_id: str, platform: str, mode: str, args) -> Result:
                "active" in sout and "enabled" in sout, sout.strip())
 
     # 5 ── reinstall must not move the ports (the 8096 -> 8097 bug)
+    #
+    # This used to grep the installer's output for "port <n>" or "Reusing",
+    # which is prose and differs per adapter: the Proxmox adapter prints its
+    # ports as `ui_kv "Admin UI" "8080/tcp"` and a URL, so the pattern matched
+    # nothing and EVERY port looked moved. Ask the machine instead - the same
+    # set of ports open before and after is the actual invariant, and it holds
+    # on a busy host too, where the engine is SUPPOSED to have moved one.
     rc, out2 = ssh_sudo(tgt, install_cmd(tgt, app_id, mode))
-    moved = [p for p in ports if f"port {p}" not in out2 and "Reusing" not in out2]
-    r.step("reinstall is idempotent", rc == 0 and not moved, out2[-400:])
+    open_after, pout2 = listening_ports(tgt, platform, app_id, ports)
+    if ports:
+        same = bool(pout2.strip()) and open_after == open_before
+        detail = (f"before: {sorted(open_before) or 'none'} · after: {sorted(open_after) or 'none'}"
+                  if pout2.strip() else "could not ask the machine which ports are open")
+    else:
+        same, detail = True, "no exposed ports to compare"
+    # On a failure show BOTH the comparison and the installer's own output: a
+    # reinstall that exits 0 and still leaves nothing listening says nothing
+    # about why, and the comparison alone sent me back for another VM cycle.
+    ok5 = rc == 0 and same
+    r.step("reinstall is idempotent", ok5,
+           detail if ok5 else f"{detail}\n--- reinstall output (tail) ---\n{out2[-2000:]}")
 
     # 6 ── uninstall keeping data
     rc, out3 = ssh_sudo(tgt, install_cmd(tgt, app_id, mode, "--uninstall"))
@@ -376,7 +418,21 @@ def run_app(app_id: str, platform: str, mode: str, args) -> Result:
     _, dout = ssh_sudo(tgt, f"ls -A /opt/sudohomelab/apps/{app_id}/data 2>/dev/null | head -5; "
                             f"test -f /opt/sudohomelab/apps/{app_id}/state.json && echo STATE_PRESENT || echo state_cleared")
     if mode == "compose":
-        r.step("data survived the uninstall", "state_cleared" in dout, dout.strip())
+        if platform == "proxmox":
+            # Proxmox's contract is deliberately the OPPOSITE of Linux's and
+            # the assertion used to apply Linux's blindly. Here --uninstall
+            # destroys the LXC and KEEPS $HOST_SETTINGS, state.json included,
+            # which is exactly what makes "a reinstall comes back as it was"
+            # (port re-adoption) work - see proxmox/app.sh's uninstall branch.
+            ctid_was, _ = px_container(tgt, app_id)
+            still_there = px_ct_exists(tgt, ctid_was)
+            kept = bool(dout.strip()) and "STATE_PRESENT" in dout
+            r.step("data and settings survived the uninstall", kept, dout.strip())
+            r.step("the LXC itself is gone", not still_there,
+                   f"container {ctid_was} still exists" if still_there
+                   else f"container {ctid_was or '?'} destroyed, settings kept")
+        else:
+            r.step("data survived the uninstall", "state_cleared" in dout, dout.strip())
 
     # 7 ── and it comes back
     rc, _ = ssh_sudo(tgt, install_cmd(tgt, app_id, mode))

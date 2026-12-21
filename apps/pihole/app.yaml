@@ -185,4 +185,4 @@ status: beta
 tested:
   linux: { date: 2026-12-18, modes: [native], result: pass }
   proxmox: { date: 2026-12-18, modes: [native], result: pass }
-  truenas: null
+  truenas: { date: 2026-12-19, modes: [compose], result: pass }

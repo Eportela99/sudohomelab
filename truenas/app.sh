@@ -242,6 +242,7 @@ ui_interactive && { ui_confirm "Install $APP_NAME?" yes || die "Nothing was inst
 # ── install ───────────────────────────────────────────────────────────────────
 check_disk
 check_ports
+load_previous_env   # before load_env: secrets the kept data was built with
 load_env
 
 step "Preparing storage"

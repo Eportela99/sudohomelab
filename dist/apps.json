@@ -163,7 +163,13 @@
      ],
      "result": "pass"
     },
-    "proxmox": null,
+    "proxmox": {
+     "date": "2026-12-19",
+     "modes": [
+      "compose"
+     ],
+     "result": "pass"
+    },
     "truenas": {
      "date": "2026-12-17",
      "modes": [
@@ -576,7 +582,13 @@
      ],
      "result": "pass"
     },
-    "truenas": null
+    "truenas": {
+     "date": "2026-12-19",
+     "modes": [
+      "compose"
+     ],
+     "result": "pass"
+    }
    },
    "uninstall": {
     "keep": "Removes Pi-hole and gives port 53 back to the system. Keeps your settings, blocklists and local DNS records.",

@@ -77,7 +77,13 @@ export const MANIFESTS = {
         ],
         "result": "pass"
       },
-      "proxmox": null,
+      "proxmox": {
+        "date": "2026-12-19",
+        "modes": [
+          "compose"
+        ],
+        "result": "pass"
+      },
       "truenas": {
         "date": "2026-12-17",
         "modes": [
@@ -269,7 +275,13 @@ export const MANIFESTS = {
         ],
         "result": "pass"
       },
-      "truenas": null
+      "truenas": {
+        "date": "2026-12-19",
+        "modes": [
+          "compose"
+        ],
+        "result": "pass"
+      }
     }
   }
 }

@@ -208,6 +208,14 @@ detect_os() {
   esac
 }
 
+# TrueNAS SCALE mounts its root dataset read-only on purpose, so anything that
+# writes to the system - apt above all - has to check first rather than fail
+# half way through an install.
+root_is_writable() {
+  [[ -w / ]] || return 1
+  mount | awk '$3 == "/" {print $6}' | grep -q '(ro[,)]' && return 1 || return 0
+}
+
 apt_update() {
   [[ -n ${APT_UPDATED:-} ]] && return 0 || true
   run "Refreshing the package list" env DEBIAN_FRONTEND=noninteractive apt-get update -qq
@@ -388,12 +396,37 @@ report_ports() {
 free_gb() { df -Pk "$1" 2>/dev/null | awk 'NR==2 {printf "%.1f", $4/1048576}'; }
 lt() { awk -v a="$1" -v b="$2" 'BEGIN {exit !(a < b)}'; }
 
+# resources.disk_gb is how much room the app needs IN TOTAL, which is the right
+# figure for a first install and the wrong one for a reinstall: by then the
+# app's own images and data already occupy most of it, so asking for the whole
+# figure again is asking for the space twice.
+#
+# Immich hit this on every second install. disk_gb is 20, the adapter sizes its
+# LXC at 20 + 3 GB overhead, the first install fills a chunk of that, and the
+# reinstall then found less than 20 GB free -> warn -> ui_confirm "Carry on
+# anyway?" with default `no` -> and under --yes a default of `no` is a die. So
+# a reinstall of any sizable app failed, on every platform, with a disk error
+# on a disk that was fine.
+REINSTALL_HEADROOM_GB=${REINSTALL_HEADROOM_GB:-2}
+
 check_disk() {
   local need target=$SHL_ROOT free
   need=$(mf '.resources.disk_gb' 5)
   mkdir -p "$target"
   free=$(free_gb "$target")
   [[ -z $free ]] && return 0 || true
+  # A reinstall needs headroom to pull into, not the app's whole footprint.
+  # Still a real check: a genuinely full disk stops here the same way.
+  if is_installed; then
+    need=$REINSTALL_HEADROOM_GB
+    if lt "$free" "$need"; then
+      warn "Only ${free} GB free on $target - too little to reinstall $APP_NAME safely."
+      ui_confirm "Carry on anyway?" no || die "Not enough disk space. Free some up and run this again."
+    else
+      ui_kv "Disk" "${free} GB free (reinstall - what $APP_NAME already uses is not needed twice)"
+    fi
+    return 0
+  fi
   if lt "$free" "$need"; then
     warn "$APP_NAME wants about ${need} GB and $target has ${free} GB free."
     ui_confirm "Carry on anyway?" no || die "Not enough disk space. Free some up and run this again."
@@ -488,8 +521,34 @@ prepare_folders() {
 # Resolves every env entry into the ENV_KEYS/ENV_VALS arrays.
 declare -a ENV_KEYS=() ENV_VALS=() ENV_SECRET=()
 
+# ── Secrets must survive a reinstall ─────────────────────────────────────────
+# Same reason ports must: the app's KEPT DATA was initialised with them.
+# Postgres bakes POSTGRES_PASSWORD into its cluster on first boot and ignores
+# the variable for ever after, so handing immich-server a freshly generated
+# password on a reinstall means it can never authenticate again. The app comes
+# back with nothing listening, and because wait_healthy is non-fatal
+# (`wait_healthy || true`) the install still exits 0 - a silent, total failure.
+# That is exactly what "before: [2283] - after: none" was.
+#
+# This bites every app with a generated secret and persistent state: Immich
+# today, Nextcloud, Paperless and Authentik the moment they land.
+PREV_ENV_FILE=""
+
+load_previous_env() {
+  PREV_ENV_FILE=""
+  [[ -f "$APP_ROOT/.env" ]] && PREV_ENV_FILE="$APP_ROOT/.env" || true
+}
+
+prev_env_value() {
+  [[ -n $PREV_ENV_FILE ]] || return 1
+  local line
+  line=$(grep -m1 "^$1=" "$PREV_ENV_FILE" 2>/dev/null) || return 1
+  [[ -n $line ]] || return 1
+  printf '%s' "${line#*=}"
+}
+
 load_env() {
-  ENV_KEYS=(); ENV_VALS=(); ENV_SECRET=()
+  ENV_KEYS=(); ENV_VALS=(); ENV_SECRET=(); REUSED_SECRETS=()
   local n i key val from prompt secret required kind bytes src
   n=$(mf '.env' '[]' | python3 -c 'import json,sys; d=sys.stdin.read().strip(); print(len(json.loads(d)) if d else 0)')
   for ((i = 0; i < n; i++)); do
@@ -503,6 +562,13 @@ load_env() {
     # An environment override always wins, so --yes runs can be fully scripted.
     if [[ -n ${!key:-} ]]; then
       val=${!key}
+    # Then anything we cannot re-derive and the app's data depends on: a
+    # generated secret or any key the manifest marks secret. Re-detected
+    # values (detect_tz, host_ip) deliberately fall through and are detected
+    # again, because the machine may genuinely have moved.
+    elif [[ $from == gen_secret:* || $secret == true ]] && val=$(prev_env_value "$key") &&
+         [[ -n $val ]]; then
+      REUSED_SECRETS+=("$key")
     elif [[ -n $from ]]; then
       case "$from" in
         detect_tz) val=$(detect_tz) ;;
@@ -533,6 +599,8 @@ load_env() {
     ENV_KEYS+=("$key"); ENV_VALS+=("$val")
     ENV_SECRET+=("$([[ $secret == true ]] && echo 1 || echo 0)")
   done
+  (( ${#REUSED_SECRETS[@]} )) &&
+    ui_kv "Secrets" "reusing ${#REUSED_SECRETS[@]} from the last install (${REUSED_SECRETS[*]})" || true
 }
 
 write_env_file() {
@@ -983,17 +1051,35 @@ wait_healthy() {
   port_var=$(mf '.health.port_var' "${PORT_VARS[0]:-}")
   cmd=$(mf '.health.cmd')
 
-  local hneeds
+  # health.needs names the PACKAGES that usually ship the check's tool, but what
+  # the check actually needs is the BINARY. Two things make that distinction
+  # matter, and TrueNAS is both of them at once:
+  #   - it has /usr/bin/dig but no `dnsutils` in dpkg, so the package probe lies;
+  #   - its root dataset is mounted read-only, so apt cannot run there at all -
+  #     and apt_update is a bare `run`, so under set -e a failed refresh killed
+  #     the whole install instead of warning. Pi-hole on TrueNAS died right there.
+  # Upstream is explicit that apt must not be used on SCALE in any case.
+  local hneeds hbin
   hneeds=$(mf '.health.needs[]' | tr '\n' ' ')
   if [[ -n ${hneeds// /} ]]; then
-    local miss=""
-    for h in $hneeds; do dpkg -s "$h" >/dev/null 2>&1 || miss+=" $h"; done
-    if [[ -n ${miss// /} ]]; then
-      apt_update
-      # shellcheck disable=SC2086
-      run "Installing health-check tools ($miss )" env DEBIAN_FRONTEND=noninteractive \
-        apt-get install -y -qq --no-install-recommends $miss || \
-        warn "Could not install$miss - the health check may not be able to run."
+    hbin=""
+    [[ $type == cmd ]] && hbin=${cmd%% *} || true
+    if [[ -n $hbin ]] && command -v "$hbin" >/dev/null 2>&1; then
+      dim "Health check uses $(command -v "$hbin") - nothing to install."
+    elif ! root_is_writable; then
+      warn "Root is read-only - cannot install ${hneeds% }; the health check may not run."
+    else
+      local miss=""
+      for h in $hneeds; do dpkg -s "$h" >/dev/null 2>&1 || miss+=" $h"; done
+      if [[ -n ${miss// /} ]]; then
+        apt_update || { warn "Could not refresh the package list - skipping$miss."; miss=""; }
+        if [[ -n ${miss// /} ]]; then
+          # shellcheck disable=SC2086
+          run "Installing health-check tools ($miss )" env \
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $miss || \
+            warn "Could not install$miss - the health check may not be able to run."
+        fi
+      fi
     fi
   fi
 

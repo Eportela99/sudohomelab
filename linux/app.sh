@@ -177,6 +177,7 @@ check_disk
 [[ $MODE == native ]] && native_pre_install || true
 
 check_ports
+load_previous_env   # before load_env: secrets the kept data was built with
 load_env
 prepare_folders
 
