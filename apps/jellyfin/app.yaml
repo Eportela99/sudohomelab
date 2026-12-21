@@ -120,6 +120,6 @@ backup:
 # ── Status (written by the smoke-test harness, not by hand) ──────────────────
 status: beta
 tested:
-  linux: { date: 2026-12-17, modes: [compose, native], result: pass }
+  linux: { date: 2026-12-21, modes: [compose, native], result: pass }
   proxmox: { date: 2026-12-17, modes: [native], result: pass }
   truenas: { date: 2026-12-17, modes: [compose], result: pass }

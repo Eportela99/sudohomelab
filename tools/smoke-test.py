@@ -312,6 +312,27 @@ def stage_repo(tgt: dict) -> None:
     tar.stdout.close()
     p.communicate(timeout=300)
 
+    # Normalise line endings in the staged copy.
+    #
+    # GitHub serves these files LF (.gitattributes pins it), so a curl install is
+    # always fine - but the harness stages the WORKING TREE, and anything a Windows
+    # tool wrote here lands CRLF. bash then dies on the first line carrying a CR:
+    #     core/engine.sh: line 20: $'\r': command not found
+    # which points at a line that is not the problem and reads exactly like a broken
+    # manifest. It cost one VM cycle for Plex and another for Audiobookshelf.
+    local_crlf = [f.relative_to(ROOT) for d in want for f in (ROOT / d).rglob('*')
+                  if f.suffix in ('.sh', '.py', '.yaml', '.yml', '.json')
+                  and f.is_file() and bytes([13, 10]) in f.read_bytes()]
+    if local_crlf:
+        shown = ', '.join(str(f) for f in local_crlf[:4])
+        say(f'normalising CRLF in {len(local_crlf)} staged file(s): {shown}'
+            + (' ...' if len(local_crlf) > 4 else ''), dim=True)
+        stage = tgt['_stage']
+        sed = "-exec sed -i 's/\r$//' {} +"
+        fix = ' ; '.join("find {} -type f -name '*.{}' {}".format(stage, ext, sed)
+                         for ext in ('sh', 'py', 'yaml', 'yml', 'json'))
+        ssh(tgt['ssh'], fix, 180)
+
 
 def listening_ports(tgt: dict, platform: str, app_id: str, ports: list) -> tuple:
     """Which of the app's declared ports are really open, asked of the machine

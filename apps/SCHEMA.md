@@ -228,6 +228,45 @@ systemd-resolved's stub listener, so `unhook_free_port_53` puts it back - otherw
 leaves the machine with no DNS of its own. The smoke test's fingerprint is what caught this: the
 diff showed `- ports: 53` after a purge.
 
+### The three shapes of an apt repository
+
+`list:` is a one-line deb entry and the **suite** (the field after the URL) comes in three shapes.
+Getting this wrong does not produce a packaging error - it produces a confident, wrong message that
+the app has no packages for your release.
+
+| Shape | Example | What the manifest writes |
+| --- | --- | --- |
+| **Per-release** | Jellyfin: `ubuntu/noble`, `debian/trixie` | `%DISTRO% %CODENAME%` + a `fallback_codename` |
+| **Fixed suite** | Plex: one suite called `public` for everyone | the literal suite, no `%CODENAME%` |
+| **Flat repo** | Audiobookshelf: no `dists/` tree at all | `./` as the suite, no component |
+
+The engine probes the repository before writing the sources file, and it reads the suite out of the
+`list:` line to do it. Only a `%CODENAME%` suite is substituted and only that case uses
+`fallback_codename` - probing a fixed or flat repo for this machine's codename asks for a URL that
+was never going to exist.
+
+A flat repository keeps `Release` at the root rather than under `dists/<suite>/`, and some repos
+sign in place and publish only `InRelease`; the probe accepts either.
+
+### `purge_cmd` - for what a package's postrm forgets
+
+```yaml
+install:
+  native:
+    purge_cmd:
+      - "getent group audiobookshelf >/dev/null && groupdel audiobookshelf || true"
+```
+
+The mirror image of `uninstall_cmd`: it runs **last** (after the packages are purged and the repo
+removed) and **only on a purge**. A Debian package may create a system user and group in its
+postinst and remove neither in its postrm, so `apt-get purge` takes the files and leaves the
+account - which the fingerprint reports as unexpected residue, correctly.
+
+It cannot live in `uninstall_cmd`, which runs while the app is still installed: deleting a service
+account out from under a running unit, before apt has purged anything, is how a package ends up
+half-removed. And it must not run on a plain uninstall, which keeps the data - an account that owns
+that data has to stay with it.
+
 ### `uninstall_cmd` - required for the `script` method
 
 ```yaml
@@ -392,6 +431,15 @@ install command, which makes it impossible to ship an untested app by accident.
   politely moved to 8097. The engine now re-adopts the ports in `state.json`.
 
 ## Still open
+
+- **`install.native.user` is never read by the engine.** Jellyfin and Plex both declare it and it
+  documents which user the package creates, but nothing acts on it - the service runs as whatever
+  the package's unit says, and group membership is handled by an explicit `post_install_cmd`. Either
+  wire it up or mark it informational; right now it reads like a setting.
+- **Template units are untested.** Syncthing's package ships `syncthing@.service` and has to be
+  enabled as `syncthing@<user>`, which `native_enable_service` would pass through verbatim - but
+  nothing has exercised that, and the instance user has to exist first.
+
 
 - `binary`, `npm`, `pip`, `jar` and `dotnet` handlers are **not implemented yet** — manifests using
   them validate with a warning and the installer refuses with a clear message. Build them when the

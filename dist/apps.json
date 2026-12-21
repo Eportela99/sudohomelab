@@ -1,5 +1,148 @@
 {
  "apps": {
+  "audiobookshelf": {
+   "_notes": "# Audiobookshelf \u2014 build notes\n\n## A flat apt repository\n\n`https://advplyr.github.io/audiobookshelf-ppa` is a **flat repository**: the suite is `./`, there is\nno `dists/` tree, and `Release` sits at the root. The engine's probe only knew how to build\n`<url>/dists/<suite>/Release`, so it declared the repo broken. Fixed alongside Plex's fixed-suite\ncase \u2014 the probe now special-cases `./` and also accepts an `InRelease`-only repository.\n\n## ffmpeg is a real dependency, and the package does not declare it\n\nWithout `ffmpeg` and `ffprobe`, Audiobookshelf imports books and reports every one of them as 0:00\nwith no error anywhere in the UI. The package does not depend on them, so the manifest installs\nffmpeg and writes `FFMPEG_PATH` / `FFPROBE_PATH` into `/etc/default/audiobookshelf` \u2014 the same two\nlines the community-scripts installer adds, for the same reason.\n\nThe write is `grep -q \u2026 ||` guarded so a reinstall does not append the block twice.\n\n## Data lives under /usr/share\n\n`data_dirs.config` is `/usr/share/audiobookshelf` \u2014 unusual, but that is where the Debian package\nputs the database and metadata. Both are in `backup.paths`: the app's own scheduled backups land in\n`metadata/`, so backing up only `config` would miss them.\n\n## Health check\n\n`/healthcheck` returns 200 before the root account exists, which is what a fresh install needs. `/`\nserves the SPA and answers 200 even when the server is still starting, so it would pass too early.\n",
+   "alternatives": [
+    "komga",
+    "calibre-web"
+   ],
+   "backup": {
+    "paths": [
+     "config",
+     "metadata"
+    ]
+   },
+   "category": "books",
+   "description": "Audiobookshelf serves your audiobooks and podcasts with real progress tracking, so you can start on your phone in the car and carry on from the same sentence at home. It has its own iOS and Android apps, handles multiple listeners with separate progress, and can download podcast episodes on a schedule.",
+   "docs": "https://www.audiobookshelf.org/docs",
+   "env": [
+    {
+     "from": "detect_tz",
+     "key": "TZ"
+    }
+   ],
+   "first_login": "Open the web UI and create the root account - the first account you make is the administrator. There is no default password.",
+   "good_for": [
+    "listening to your own audiobooks with progress that follows you between devices",
+    "a household where several people listen to the same library separately",
+    "downloading podcasts automatically instead of streaming them"
+   ],
+   "health": {
+    "expect_status": 200,
+    "path": "/healthcheck",
+    "port_var": "ABS_PORT",
+    "timeout": 90,
+    "type": "http"
+   },
+   "icon": "audiobookshelf",
+   "id": "audiobookshelf",
+   "install": {
+    "compose": {
+     "image": "ghcr.io/advplyr/audiobookshelf:latest"
+    },
+    "native": {
+     "data_dirs": {
+      "config": "/usr/share/audiobookshelf",
+      "metadata": "/usr/share/audiobookshelf/metadata"
+     },
+     "key": "https://advplyr.github.io/audiobookshelf-ppa/KEY.gpg",
+     "list": "deb [signed-by=%KEY%] https://advplyr.github.io/audiobookshelf-ppa ./",
+     "method": "apt-repo",
+     "packages": [
+      "audiobookshelf"
+     ],
+     "post_install_cmd": [
+      "apt-get install -y -qq --no-install-recommends ffmpeg",
+      "grep -q FFMPEG_PATH /etc/default/audiobookshelf || printf 'FFMPEG_PATH=/usr/bin/ffmpeg\nFFPROBE_PATH=/usr/bin/ffprobe\n' >> /etc/default/audiobookshelf",
+      "usermod -aG %MEDIA_GROUP% audiobookshelf"
+     ],
+     "purge_cmd": [
+      "getent passwd audiobookshelf >/dev/null && userdel audiobookshelf || true",
+      "getent group audiobookshelf >/dev/null && groupdel audiobookshelf || true"
+     ],
+     "service": "audiobookshelf",
+     "supported": true,
+     "user": "audiobookshelf"
+    }
+   },
+   "license": "GPL-3.0-only",
+   "name": "Audiobookshelf",
+   "needs": {
+    "gpu": "none",
+    "host_network": false,
+    "privileged": false,
+    "static_ip": false
+   },
+   "pairs_well_with": [
+    "jellyfin",
+    "nextcloud"
+   ],
+   "part_of_stack": "media",
+   "ports": [
+    {
+     "default": 13378,
+     "expose": true,
+     "label": "Web UI",
+     "protocol": "tcp",
+     "remappable": true,
+     "var": "ABS_PORT"
+    }
+   ],
+   "post_install": [
+    "Add a library pointing at /media/Audiobooks, and a second one at /media/Podcasts if you want them separate.",
+    "Install the Audiobookshelf app on your phone and sign in with the server address shown above.",
+    "Settings > Backups - it keeps its own scheduled backups under /metadata, which is worth including in yours."
+   ],
+   "replaces": "Audible, Spotify podcasts",
+   "resources": {
+    "cores": 1,
+    "disk_gb": 4,
+    "ram_mb": 1024
+   },
+   "source": "https://github.com/advplyr/audiobookshelf",
+   "status": "beta",
+   "tagline": "Audiobook and podcast server that remembers where you stopped.",
+   "tags": [
+    "audiobooks",
+    "podcasts",
+    "progress-sync",
+    "mobile"
+   ],
+   "tested": {
+    "linux": {
+     "date": "2026-12-21",
+     "modes": [
+      "native"
+     ],
+     "result": "pass"
+    },
+    "proxmox": null,
+    "truenas": null
+   },
+   "uninstall": {
+    "keep": "Removes Audiobookshelf and leaves its database, users and listening progress in place.",
+    "purge": "Removes Audiobookshelf and deletes its database, users, progress and cached covers. Your audio files are never touched.",
+    "safe": "Nothing else in the catalog depends on Audiobookshelf."
+   },
+   "volumes": [
+    {
+     "description": "Database, users and listening progress",
+     "dir": "config",
+     "path": "/config"
+    },
+    {
+     "description": "Covers, cached artwork and backups",
+     "dir": "metadata",
+     "path": "/metadata"
+    },
+    {
+     "description": "The shared library tree - point libraries at /media/Audiobooks and /media/Podcasts",
+     "path": "/media",
+     "shared": true
+    }
+   ],
+   "website": "https://www.audiobookshelf.org"
+  },
   "immich": {
    "_notes": "# Immich\n\nThe closest thing there is to Google Photos that runs in your own house. Install the app on every\nphone in the family, turn on backup, and photos land on your server automatically - with search,\nalbums, face grouping and a map, all working offline.\n\nIf you only self-host one thing, a lot of people pick this one.\n\n## Why this app installs differently\n\nImmich is the catalog's clearest example of an app with **no native install**. Upstream supports\nDocker only and says so plainly. It is four services that have to agree with each other, plus a\nPostgreSQL build with a vector-search extension compiled in, and the project rewires them between\nreleases.\n\nSo on Proxmox, instead of a native LXC, the installer creates an LXC **with Docker inside it** and\nruns Immich's official compose stack there. You still get one container on your host and the same\ninstall/update/uninstall menu as everything else. It is just Docker underneath, because that is the\nonly thing upstream supports and pretending otherwise would get you a broken photo library.\n\n## Read this before you trust it with your photos\n\n**Immich is still pre-1.0 and ships breaking changes.** The project says so itself. That is why\n`IMMICH_VERSION` is pinned instead of tracking `latest`, and why the Update action shows you the\nrelease notes before moving it.\n\nTwo consequences:\n\n1. **Do not make Immich the only copy of your photos.** Keep the originals somewhere, at least\n   until you have watched a few upgrade cycles go smoothly.\n2. **Read the release notes before updating.** Most releases are fine. The ones that are not will\n   say so clearly, and some need manual steps.\n\nThis is not a reason to avoid it. It is a reason to keep a backup, which was true anyway.\n\n## Its appetite\n\nImmich is heavier than people expect, and it is the machine-learning service doing it - face\nrecognition and \"search for a photo of a dog on a beach\" need a real model in memory.\n\n- **6 GB RAM** for all four services together is a realistic working figure\n- **4 cores** keeps indexing from making the web UI sluggish\n- First import of a large library will run **for hours**, pegging the CPU. That is normal and it\n  only happens once.\n\nA GPU speeds up the ML service but is genuinely optional - CPU inference works fine, just slower.\n\n## The database image is not interchangeable\n\n`immich-db` uses Immich's own PostgreSQL image with a vector extension built in. Swapping it for\nstock `postgres` will appear to work and then break search in ways that are miserable to diagnose.\nIt is pinned on purpose. Leave it alone.\n\n## Backup: both, or neither\n\n- `library/` is your photos and videos\n- `db/` is the albums, faces, search index and shared links\n\nBacking up only the library gets your files back but loses every album and every face you ever\nnamed. Back up both.\n\n## Gotchas\n\n- **The first account registered becomes admin.** Create yours immediately, then turn off public\n  registration in Admin > Settings.\n- **Purge really does delete your photos.** Of every app in the catalog this is the one where the\n  purge warning is literal. Uninstall with *keep* unless you are certain.\n- **Stop the phones before uninstalling.** Otherwise they keep trying to upload into nothing and\n  you get a pile of confusing errors.\n- **Postgres and Redis are not published to your LAN** - they are reachable only inside the app's\n  own network. That is deliberate.\n",
    "aliases": [
@@ -367,7 +510,7 @@
    ],
    "tested": {
     "linux": {
-     "date": "2026-12-17",
+     "date": "2026-12-21",
      "modes": [
       "compose",
       "native"
@@ -608,6 +751,218 @@
     }
    ],
    "website": "https://pi-hole.net"
+  },
+  "plex": {
+   "_notes": "# Plex \u2014 build notes\n\n## Why the repo URL here is not the one everybody writes down\n\n`https://downloads.plex.tv/repo/deb` 404s on its `dists/` tree. The repository that actually serves\npackages is **`https://repo.plex.tv/deb`**, with the signing key still on `downloads.plex.tv`\n(`/plex-keys/PlexSign.v2.key`). Both were probed live before this manifest was written; the\ncommunity-scripts installer uses the same pair.\n\n## Fixed suite, not a codename\n\nPlex publishes **one suite, `public`**, for every distro and release. That broke the engine's\npre-flight probe, which assumed the manifest's suite was always this machine's codename and so asked\nfor `dists/resolute/Release` \u2014 a 404, reported to the user as \"Plex publishes no packages for ubuntu\n'resolute'\", which is simply untrue. Fixed in `core/engine.sh`: the probe now reads the suite out of\nthe `list:` line and only substitutes `%CODENAME%` when the manifest actually asks for it.\n\n## Host networking is not optional\n\nPlex advertises the address it thinks it has. On a bridged Docker network it advertises the bridge\naddress, so LAN clients handed a `172.16.x.x` URL cannot connect \u2014 the TVs show the server as\nunavailable while the web UI works perfectly, which sends you looking at the wrong layer for hours.\nThis is the same failure that took an evening to diagnose on the NAS (gateway/Plex notes in the\nserver change log). `needs.host_network: true`.\n\n## Port 32400 cannot move\n\n`remappable: false`. Plex clients and plex.tv both expect it; moving it breaks remote access and\nevery app's auto-discovery. If something else holds 32400 the engine reports the conflict instead of\nquietly shifting the port, which is the right answer for this app.\n\n## Claim token\n\n`PLEX_CLAIM` from plex.tv/claim links the server to an account on first boot, but **expires after\nfour minutes**, so it is prompted for at install time and never written to state. Skipping it is\nfine \u2014 you can sign in from the web UI instead.\n\n## Health check\n\n`/identity` answers 200 before any account is linked. `/web` redirects and needs a session, so it is\nuseless as a probe on a fresh install.\n",
+   "alternatives": [
+    "jellyfin",
+    "emby"
+   ],
+   "backup": {
+    "paths": [
+     "config"
+    ]
+   },
+   "category": "media",
+   "description": "Plex streams your movies, shows and music to almost any screen, and its TV apps are the most polished of any media server. The server is free; some extras (hardware transcoding, mobile downloads) need a Plex Pass. It reads the same library folders the rest of the Media Stack writes to, so it can sit alongside Jellyfin on the same files.",
+   "docs": "https://support.plex.tv/articles/",
+   "env": [
+    {
+     "from": "detect_tz",
+     "key": "TZ"
+    },
+    {
+     "key": "PUID",
+     "value": "1000"
+    },
+    {
+     "key": "PGID",
+     "value": "1000"
+    },
+    {
+     "key": "PLEX_CLAIM",
+     "prompt": "Plex claim token from plex.tv/claim (optional, press enter to skip)",
+     "required": false
+    }
+   ],
+   "first_login": "Open the web UI and sign in with a Plex account (free). If you gave a claim token the server is already linked and appears under your account straight away. The setup wizard then asks for your library folders.",
+   "good_for": [
+    "the best-looking TV apps of any media server, on almost every device",
+    "sharing a library with friends and family outside your house",
+    "watching on a device Jellyfin has no good app for"
+   ],
+   "health": {
+    "expect_status": 200,
+    "path": "/identity",
+    "port_var": "PLEX_PORT",
+    "timeout": 120,
+    "type": "http"
+   },
+   "icon": "plex",
+   "id": "plex",
+   "install": {
+    "compose": {
+     "image": "plexinc/pms-docker:latest"
+    },
+    "native": {
+     "data_dirs": {
+      "config": "/var/lib/plexmediaserver/Library/Application Support",
+      "log": "/var/lib/plexmediaserver/Library/Application Support/Plex Media Server/Logs"
+     },
+     "key": "https://downloads.plex.tv/plex-keys/PlexSign.v2.key",
+     "list": "deb [signed-by=%KEY%] https://repo.plex.tv/deb public main",
+     "method": "apt-repo",
+     "packages": [
+      "plexmediaserver"
+     ],
+     "post_install_cmd": [
+      "usermod -aG %MEDIA_GROUP% plex",
+      {
+       "cmd": "usermod -aG render,video plex",
+       "when": "gpu"
+      }
+     ],
+     "service": "plexmediaserver",
+     "supported": true,
+     "user": "plex"
+    }
+   },
+   "license": "proprietary",
+   "name": "Plex",
+   "needs": {
+    "devices": [
+     {
+      "description": "Intel QuickSync / AMD VAAPI render node",
+      "path": "/dev/dri",
+      "when": "gpu"
+     }
+    ],
+    "gpu": "optional",
+    "host_network": true,
+    "privileged": false,
+    "static_ip": false
+   },
+   "pairs_well_with": [
+    "sonarr",
+    "radarr",
+    "prowlarr",
+    "qbittorrent",
+    "seerr",
+    "tdarr"
+   ],
+   "part_of_stack": "media",
+   "ports": [
+    {
+     "default": 32400,
+     "expose": true,
+     "label": "Web UI and API",
+     "protocol": "tcp",
+     "remappable": false,
+     "var": "PLEX_PORT"
+    },
+    {
+     "default": 32469,
+     "expose": false,
+     "label": "DLNA server",
+     "protocol": "tcp",
+     "remappable": false,
+     "var": "PLEX_DLNA_TCP"
+    },
+    {
+     "default": 1900,
+     "expose": false,
+     "label": "DLNA discovery",
+     "protocol": "udp",
+     "remappable": false,
+     "var": "PLEX_DLNA_UDP"
+    },
+    {
+     "default": 32410,
+     "expose": false,
+     "label": "GDM discovery",
+     "protocol": "udp",
+     "remappable": false,
+     "var": "PLEX_GDM_1"
+    },
+    {
+     "default": 32412,
+     "expose": false,
+     "label": "GDM discovery",
+     "protocol": "udp",
+     "remappable": false,
+     "var": "PLEX_GDM_2"
+    },
+    {
+     "default": 32413,
+     "expose": false,
+     "label": "GDM discovery",
+     "protocol": "udp",
+     "remappable": false,
+     "var": "PLEX_GDM_3"
+    },
+    {
+     "default": 32414,
+     "expose": false,
+     "label": "GDM discovery",
+     "protocol": "udp",
+     "remappable": false,
+     "var": "PLEX_GDM_4"
+    }
+   ],
+   "post_install": [
+    "Add libraries pointing at /media/Movies and /media/TV_Shows.",
+    "Settings > Network > check that the address Plex advertises is your LAN address, not a 172.x one.",
+    "Hardware transcoding needs a Plex Pass as well as a GPU - without one it transcodes on the CPU."
+   ],
+   "replaces": "Netflix, cable, Emby Premiere",
+   "resources": {
+    "cores": 2,
+    "disk_gb": 8,
+    "ram_mb": 2048
+   },
+   "source": "https://github.com/plexinc",
+   "status": "beta",
+   "tagline": "Polished media server with the best client apps on TV.",
+   "tags": [
+    "streaming",
+    "transcoding",
+    "dlna",
+    "plex-pass"
+   ],
+   "tested": {
+    "linux": {
+     "date": "2026-12-21",
+     "modes": [
+      "native"
+     ],
+     "result": "pass"
+    },
+    "proxmox": null,
+    "truenas": null
+   },
+   "uninstall": {
+    "keep": "Removes Plex and leaves its library database, metadata and your media in place.",
+    "purge": "Removes Plex and deletes its library database, metadata and watch history. Your media files are never touched.",
+    "safe": "Nothing else in the catalog depends on Plex."
+   },
+   "volumes": [
+    {
+     "description": "Library database, metadata, artwork and watch history",
+     "dir": "config",
+     "path": "/config"
+    },
+    {
+     "description": "Transcode scratch. Safe to delete; put it on an SSD if you can.",
+     "dir": "transcode",
+     "path": "/transcode"
+    },
+    {
+     "description": "The shared library tree (Movies, TV_Shows, Music) - mounts /srv/media itself",
+     "path": "/media",
+     "shared": true
+    }
+   ],
+   "website": "https://www.plex.tv"
   }
  },
  "categories": {

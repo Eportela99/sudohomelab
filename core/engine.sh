@@ -851,13 +851,33 @@ hook_require_static_ip() {
 }
 
 # repo_has_suite "<deb line>" <suite> -> 0 when that suite actually exists
+# The suite field of a one-line deb entry, exactly as the manifest wrote it:
+#   deb [signed-by=...] <url> <suite> <components...>
+# Needed because the suite is NOT always this machine's codename. Plex ships a
+# single suite called "public", and a flat repository uses "./".
+repo_suite_of() {
+  local line=$1
+  line=${line#deb }
+  line=$(sed -E 's/^\s*\[[^]]*\]\s*//' <<<"$line")   # drop the [signed-by=...] options
+  awk '{print $2}' <<<"$line"
+}
+
 repo_has_suite() {
-  local line=$1 suite=$2 url code
+  local line=$1 suite=$2 url path code
   url=$(grep -oE 'https?://[^ ]+' <<<"$line" | head -1 || true)
   [[ -n $url ]] || return 0
   url=${url%/}
-  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$url/dists/$suite/Release" 2>/dev/null || echo 000)
-  [[ $code == 200 ]]
+  # A flat repository keeps its Release at the root - there is no dists/ tree.
+  if [[ $suite == "./" || $suite == "." ]]; then
+    path="$url/Release"
+  else
+    path="$url/dists/$suite/Release"
+  fi
+  for f in "$path" "${path%Release}InRelease"; do   # some repos sign in place and ship only InRelease
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$f" 2>/dev/null || echo 000)
+    [[ $code == 200 ]] && return 0
+  done
+  return 1
 }
 
 native_apt_repo() {
@@ -873,20 +893,35 @@ native_apt_repo() {
     "curl -fsSL '$key' | gpg --dearmor --yes -o '$keyring' && chmod a+r '$keyring'"
 
   # %KEY%, %DISTRO% and %CODENAME% keep one manifest working across releases.
-  local suite=$OS_CODENAME fallback
+  local suite fallback declared
   fallback=$(mf '.install.native.fallback_codename')
   list=${list//%KEY%/$keyring}
   list=${list//%DISTRO%/$OS_ID}
+  declared=$(repo_suite_of "$list")
 
   # Probe before committing. A missing suite becomes a clear message now,
   # instead of an unsolvable dependency graph three minutes into apt.
-  if ! repo_has_suite "$list" "$suite"; then
-    if [[ -n $fallback ]] && repo_has_suite "$list" "$fallback"; then
-      warn "$APP_NAME has no build for $OS_ID $suite - using its $fallback packages."
-      suite=$fallback
-    else
-      die "$APP_NAME publishes no packages for $OS_ID '$suite'. Install it with Docker instead (drop --native)."
+  #
+  # Only a vendor that publishes PER RELEASE (Jellyfin: ubuntu/noble,
+  # debian/trixie) wants the codename substituted and a fallback. A vendor with
+  # one suite for everyone (Plex: "public") or a flat repo ("./") must be probed
+  # for the suite the manifest actually declares - probing those for this
+  # machine's codename 404s and reported, wrongly, that the app has no packages
+  # for this release.
+  if [[ $declared == *%CODENAME%* ]]; then
+    suite=$OS_CODENAME
+    if ! repo_has_suite "${list//%CODENAME%/$suite}" "$suite"; then
+      if [[ -n $fallback ]] && repo_has_suite "${list//%CODENAME%/$fallback}" "$fallback"; then
+        warn "$APP_NAME has no build for $OS_ID $suite - using its $fallback packages."
+        suite=$fallback
+      else
+        die "$APP_NAME publishes no packages for $OS_ID '$suite'. Install it with Docker instead (drop --native)."
+      fi
     fi
+  else
+    suite=$declared
+    repo_has_suite "$list" "$suite" ||
+      die "The $APP_NAME repository has no '$suite' suite at the address in its manifest. Install it with Docker instead (drop --native)."
   fi
 
   list=${list//%CODENAME%/$suite}
@@ -1028,6 +1063,41 @@ native_uninstall_cmd() {
     ucmd=(env TERM="${TERM:-xterm}" DEBIAN_FRONTEND=noninteractive bash -c "$cmd")
     run "$APP_NAME's own uninstaller ($((i + 1))/$n)" "${ucmd[@]}" ||
       warn "The upstream uninstaller did not finish cleanly - carrying on with the rest."
+  done
+}
+
+# The mirror image of uninstall_cmd, and it runs LAST rather than first.
+#
+# A Debian package may create a system user and group in its postinst and NOT
+# remove them in its postrm - `apt-get purge` takes the files and leaves the
+# account. Audiobookshelf does exactly this: everything else came away cleanly
+# and the fingerprint still reported `+ groups: audiobookshelf`.
+#
+# It cannot go in uninstall_cmd, which runs while the app is still installed:
+# deleting the service account out from under a running unit, before apt has
+# purged anything, is how you get a half-removed package that needs dpkg by
+# hand. So this runs after the packages are gone, and only on a purge - a plain
+# uninstall keeps the data, and an account that owns that data must stay too.
+native_purge_cmd() {
+  local n i raw cmd when
+  n=$(mf '.install.native.purge_cmd' '[]' |
+      python3 -c 'import json,sys; d=sys.stdin.read().strip(); print(len(json.loads(d)) if d else 0)')
+  (( n )) || return 0
+  for ((i = 0; i < n; i++)); do
+    raw=$(mf ".install.native.purge_cmd[$i]")
+    if [[ $raw == \{* ]]; then
+      cmd=$(mf ".install.native.purge_cmd[$i].cmd")
+      when=$(mf ".install.native.purge_cmd[$i].when")
+      [[ $when == gpu && ${SHL_GPU:-0} != 1 ]] && continue || true
+    else
+      cmd=$raw
+    fi
+    [[ -n $cmd ]] || continue
+    cmd=$(expand_placeholders "$cmd")
+    [[ $cmd == *%*%* ]] &&
+      warn "Purge step $((i + 1)) still has an unexpanded placeholder: $cmd" || true
+    run "Cleaning up after $APP_NAME ($((i + 1))/$n)"       env DEBIAN_FRONTEND=noninteractive bash -c "$cmd" ||
+      warn "Cleanup step $((i + 1)) did not finish cleanly - carrying on."
   done
 }
 
@@ -1188,6 +1258,7 @@ uninstall_app() {
       run "Cleaning up unused packages" env DEBIAN_FRONTEND=noninteractive apt-get -y autoremove --purge || true
     fi
     rm -f "/etc/apt/sources.list.d/${APP_ID}.list" "/etc/apt/keyrings/${APP_ID}.gpg"
+    (( purge )) && native_purge_cmd || true
     run_undo_hooks
   else
     if [[ -f "$APP_ROOT/docker-compose.yml" ]]; then

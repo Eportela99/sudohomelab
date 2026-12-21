@@ -2,6 +2,84 @@
 // (which tools/build-manifests.py builds from apps/<id>/app.yaml).
 // Do not edit by hand -- edit the manifest and re-run: npm run catalog
 export const MANIFESTS = {
+  "audiobookshelf": {
+    "id": "audiobookshelf",
+    "name": "Audiobookshelf",
+    "tagline": "Audiobook and podcast server that remembers where you stopped.",
+    "description": "Audiobookshelf serves your audiobooks and podcasts with real progress tracking, so you can start on your phone in the car and carry on from the same sentence at home. It has its own iOS and Android apps, handles multiple listeners with separate progress, and can download podcast episodes on a schedule.",
+    "category": "books",
+    "icon": "audiobookshelf",
+    "tags": [
+      "audiobooks",
+      "podcasts",
+      "progress-sync",
+      "mobile"
+    ],
+    "website": "https://www.audiobookshelf.org",
+    "docs": "https://www.audiobookshelf.org/docs",
+    "source": "https://github.com/advplyr/audiobookshelf",
+    "license": "GPL-3.0-only",
+    "replaces": "Audible, Spotify podcasts",
+    "good_for": [
+      "listening to your own audiobooks with progress that follows you between devices",
+      "a household where several people listen to the same library separately",
+      "downloading podcasts automatically instead of streaming them"
+    ],
+    "alternatives": [
+      "komga",
+      "calibre-web"
+    ],
+    "pairs_well_with": [
+      "jellyfin",
+      "nextcloud"
+    ],
+    "part_of_stack": "media",
+    "resources": {
+      "cores": 1,
+      "disk_gb": 4,
+      "ram_mb": 1024
+    },
+    "needs": {
+      "gpu": "none",
+      "static_ip": false
+    },
+    "ports": [
+      {
+        "port": 13378,
+        "label": "Web UI",
+        "remappable": true
+      }
+    ],
+    "install": {
+      "native": true,
+      "method": "apt-repo",
+      "reason": "",
+      "services": 1
+    },
+    "uninstall": {
+      "keep": "Removes Audiobookshelf and leaves its database, users and listening progress in place.",
+      "purge": "Removes Audiobookshelf and deletes its database, users, progress and cached covers. Your audio files are never touched.",
+      "safe": "Nothing else in the catalog depends on Audiobookshelf."
+    },
+    "first_login": "Open the web UI and create the root account - the first account you make is the administrator. There is no default password.",
+    "post_install": [
+      "Add a library pointing at /media/Audiobooks, and a second one at /media/Podcasts if you want them separate.",
+      "Install the Audiobookshelf app on your phone and sign in with the server address shown above.",
+      "Settings > Backups - it keeps its own scheduled backups under /metadata, which is worth including in yours."
+    ],
+    "status": "beta",
+    "tested": {
+      "linux": {
+        "date": "2026-12-21",
+        "modes": [
+          "native"
+        ],
+        "result": "pass"
+      },
+      "proxmox": null,
+      "truenas": null
+    }
+  },
   "immich": {
     "id": "immich",
     "name": "Immich",
@@ -165,7 +243,7 @@ export const MANIFESTS = {
     "status": "beta",
     "tested": {
       "linux": {
-        "date": "2026-12-17",
+        "date": "2026-12-21",
         "modes": [
           "compose",
           "native"
@@ -282,6 +360,88 @@ export const MANIFESTS = {
         ],
         "result": "pass"
       }
+    }
+  },
+  "plex": {
+    "id": "plex",
+    "name": "Plex",
+    "tagline": "Polished media server with the best client apps on TV.",
+    "description": "Plex streams your movies, shows and music to almost any screen, and its TV apps are the most polished of any media server. The server is free; some extras (hardware transcoding, mobile downloads) need a Plex Pass. It reads the same library folders the rest of the Media Stack writes to, so it can sit alongside Jellyfin on the same files.",
+    "category": "media",
+    "icon": "plex",
+    "tags": [
+      "streaming",
+      "transcoding",
+      "dlna",
+      "plex-pass"
+    ],
+    "website": "https://www.plex.tv",
+    "docs": "https://support.plex.tv/articles/",
+    "source": "https://github.com/plexinc",
+    "license": "proprietary",
+    "replaces": "Netflix, cable, Emby Premiere",
+    "good_for": [
+      "the best-looking TV apps of any media server, on almost every device",
+      "sharing a library with friends and family outside your house",
+      "watching on a device Jellyfin has no good app for"
+    ],
+    "alternatives": [
+      "jellyfin",
+      "emby"
+    ],
+    "pairs_well_with": [
+      "sonarr",
+      "radarr",
+      "prowlarr",
+      "qbittorrent",
+      "seerr",
+      "tdarr"
+    ],
+    "part_of_stack": "media",
+    "resources": {
+      "cores": 2,
+      "disk_gb": 8,
+      "ram_mb": 2048
+    },
+    "needs": {
+      "gpu": "optional",
+      "static_ip": false
+    },
+    "ports": [
+      {
+        "port": 32400,
+        "label": "Web UI and API",
+        "remappable": false
+      }
+    ],
+    "install": {
+      "native": true,
+      "method": "apt-repo",
+      "reason": "",
+      "services": 1
+    },
+    "uninstall": {
+      "keep": "Removes Plex and leaves its library database, metadata and your media in place.",
+      "purge": "Removes Plex and deletes its library database, metadata and watch history. Your media files are never touched.",
+      "safe": "Nothing else in the catalog depends on Plex."
+    },
+    "first_login": "Open the web UI and sign in with a Plex account (free). If you gave a claim token the server is already linked and appears under your account straight away. The setup wizard then asks for your library folders.",
+    "post_install": [
+      "Add libraries pointing at /media/Movies and /media/TV_Shows.",
+      "Settings > Network > check that the address Plex advertises is your LAN address, not a 172.x one.",
+      "Hardware transcoding needs a Plex Pass as well as a GPU - without one it transcodes on the CPU."
+    ],
+    "status": "beta",
+    "tested": {
+      "linux": {
+        "date": "2026-12-21",
+        "modes": [
+          "native"
+        ],
+        "result": "pass"
+      },
+      "proxmox": null,
+      "truenas": null
     }
   }
 }

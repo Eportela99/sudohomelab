@@ -1,0 +1,128 @@
+# Native method verified against community-scripts/ProxmoxVE (plex-install.sh) and probed live:
+# the repo is repo.plex.tv/deb with the single suite "public" - NOT downloads.plex.tv/repo/deb,
+# which 404s. A fixed suite like this is what the apt-repo probe was fixed to handle.
+id: plex
+name: Plex
+tagline: Polished media server with the best client apps on TV.
+description: >-
+  Plex streams your movies, shows and music to almost any screen, and its TV apps are the most
+  polished of any media server. The server is free; some extras (hardware transcoding, mobile
+  downloads) need a Plex Pass. It reads the same library folders the rest of the Media Stack
+  writes to, so it can sit alongside Jellyfin on the same files.
+category: media
+icon: plex
+website: https://www.plex.tv
+docs: https://support.plex.tv/articles/
+source: https://github.com/plexinc
+license: proprietary
+tags: [streaming, transcoding, dlna, plex-pass]
+
+# ── Discovery (chatbot) ──────────────────────────────────────────────────────
+replaces: "Netflix, cable, Emby Premiere"
+good_for:
+  - "the best-looking TV apps of any media server, on almost every device"
+  - "sharing a library with friends and family outside your house"
+  - "watching on a device Jellyfin has no good app for"
+alternatives: [jellyfin, emby]
+pairs_well_with: [sonarr, radarr, prowlarr, qbittorrent, seerr, tdarr]
+part_of_stack: media
+
+# ── Resources ────────────────────────────────────────────────────────────────
+resources:
+  cores: 2
+  ram_mb: 2048
+  disk_gb: 8          # the app and its metadata. Libraries live on the shared media tree.
+needs:
+  gpu: optional       # hardware transcoding needs a Plex Pass as well as a GPU
+  static_ip: false
+  # Plex advertises the address it believes it has. Behind a bridged Docker
+  # network it advertises the bridge address, and clients on the LAN that are
+  # handed 172.16.x.x simply cannot connect - the TVs sit there "unavailable"
+  # while the web UI works fine. This cost a full evening on the NAS before the
+  # cause was clear, so host networking is the default here, not an option.
+  host_network: true
+  privileged: false
+  devices:
+    - path: /dev/dri
+      when: gpu
+      description: Intel QuickSync / AMD VAAPI render node
+
+# ── Ports ────────────────────────────────────────────────────────────────────
+# 32400 cannot move: every Plex client and plex.tv itself expects it. The rest
+# are discovery and companion protocols that broadcast to fixed numbers.
+ports:
+  - { var: PLEX_PORT,       default: 32400, label: Web UI and API,  protocol: tcp, remappable: false, expose: true }
+  - { var: PLEX_DLNA_TCP,   default: 32469, label: DLNA server,     protocol: tcp, remappable: false, expose: false }
+  - { var: PLEX_DLNA_UDP,   default: 1900,  label: DLNA discovery,  protocol: udp, remappable: false, expose: false }
+  - { var: PLEX_GDM_1,      default: 32410, label: GDM discovery,   protocol: udp, remappable: false, expose: false }
+  - { var: PLEX_GDM_2,      default: 32412, label: GDM discovery,   protocol: udp, remappable: false, expose: false }
+  - { var: PLEX_GDM_3,      default: 32413, label: GDM discovery,   protocol: udp, remappable: false, expose: false }
+  - { var: PLEX_GDM_4,      default: 32414, label: GDM discovery,   protocol: udp, remappable: false, expose: false }
+
+# ── Data ─────────────────────────────────────────────────────────────────────
+volumes:
+  - { path: /config,    dir: config,    description: "Library database, metadata, artwork and watch history" }
+  - { path: /transcode, dir: transcode, description: "Transcode scratch. Safe to delete; put it on an SSD if you can." }
+  - { path: /media,     shared: true,   description: "The shared library tree (Movies, TV_Shows, Music) - mounts /srv/media itself" }
+
+env:
+  - { key: TZ,   from: detect_tz }
+  - { key: PUID, value: "1000" }
+  - { key: PGID, value: "1000" }
+  # Optional: a claim token from plex.tv/claim binds this server to your account
+  # on first boot. It expires after 4 minutes, so it is asked for, not stored.
+  # Skipping it is fine - you can sign in from the web UI afterwards.
+  - { key: PLEX_CLAIM, prompt: "Plex claim token from plex.tv/claim (optional, press enter to skip)", required: false }
+
+# ── Install ──────────────────────────────────────────────────────────────────
+install:
+  native:
+    supported: true
+    method: apt-repo
+    key: https://downloads.plex.tv/plex-keys/PlexSign.v2.key
+    # One suite for every distro and release - no %CODENAME% here, on purpose.
+    list: "deb [signed-by=%KEY%] https://repo.plex.tv/deb public main"
+    packages: [plexmediaserver]
+    service: plexmediaserver
+    user: plex                  # created by the package
+    data_dirs:
+      config: /var/lib/plexmediaserver/Library/Application Support
+      log:    /var/lib/plexmediaserver/Library/Application Support/Plex Media Server/Logs
+    post_install_cmd:
+      - "usermod -aG %MEDIA_GROUP% plex"
+      - { cmd: "usermod -aG render,video plex", when: gpu }
+
+  compose:
+    image: plexinc/pms-docker:latest
+
+# ── Lifecycle ────────────────────────────────────────────────────────────────
+health:
+  type: http
+  path: /identity             # answers before any account is linked, unlike /web
+  port_var: PLEX_PORT
+  expect_status: 200
+  timeout: 120
+
+first_login: >-
+  Open the web UI and sign in with a Plex account (free). If you gave a claim token the server is
+  already linked and appears under your account straight away. The setup wizard then asks for your
+  library folders.
+
+post_install:
+  - "Add libraries pointing at /media/Movies and /media/TV_Shows."
+  - "Settings > Network > check that the address Plex advertises is your LAN address, not a 172.x one."
+  - "Hardware transcoding needs a Plex Pass as well as a GPU - without one it transcodes on the CPU."
+
+uninstall:
+  keep:  "Removes Plex and leaves its library database, metadata and your media in place."
+  purge: "Removes Plex and deletes its library database, metadata and watch history. Your media files are never touched."
+  safe:  "Nothing else in the catalog depends on Plex."
+
+backup:
+  paths: [config]             # transcode/ is scratch, media/ is backed up separately
+
+status: beta
+tested:
+  linux: { date: 2026-12-21, modes: [native], result: pass }
+  proxmox: null
+  truenas: null

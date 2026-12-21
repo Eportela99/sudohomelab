@@ -1,0 +1,114 @@
+# Native method verified against community-scripts/ProxmoxVE (audiobookshelf-install.sh) and
+# probed live. This is a FLAT apt repository - suite "./", Release at the root, no dists/ tree -
+# which is the second shape the apt-repo probe was fixed to handle.
+id: audiobookshelf
+name: Audiobookshelf
+tagline: Audiobook and podcast server that remembers where you stopped.
+description: >-
+  Audiobookshelf serves your audiobooks and podcasts with real progress tracking, so you can start
+  on your phone in the car and carry on from the same sentence at home. It has its own iOS and
+  Android apps, handles multiple listeners with separate progress, and can download podcast
+  episodes on a schedule.
+category: books
+icon: audiobookshelf
+website: https://www.audiobookshelf.org
+docs: https://www.audiobookshelf.org/docs
+source: https://github.com/advplyr/audiobookshelf
+license: GPL-3.0-only
+tags: [audiobooks, podcasts, progress-sync, mobile]
+
+# ── Discovery (chatbot) ──────────────────────────────────────────────────────
+replaces: "Audible, Spotify podcasts"
+good_for:
+  - "listening to your own audiobooks with progress that follows you between devices"
+  - "a household where several people listen to the same library separately"
+  - "downloading podcasts automatically instead of streaming them"
+alternatives: [komga, calibre-web]
+pairs_well_with: [jellyfin, nextcloud]
+part_of_stack: media
+
+# ── Resources ────────────────────────────────────────────────────────────────
+resources:
+  cores: 1
+  ram_mb: 1024
+  disk_gb: 4          # the app and its database. Audio lives on the shared media tree.
+needs:
+  gpu: none
+  static_ip: false
+  host_network: false
+  privileged: false
+
+ports:
+  - { var: ABS_PORT, default: 13378, label: Web UI, protocol: tcp, remappable: true, expose: true }
+
+# ── Data ─────────────────────────────────────────────────────────────────────
+volumes:
+  - { path: /config,   dir: config,   description: "Database, users and listening progress" }
+  - { path: /metadata, dir: metadata, description: "Covers, cached artwork and backups" }
+  - { path: /media,    shared: true,  description: "The shared library tree - point libraries at /media/Audiobooks and /media/Podcasts" }
+
+env:
+  - { key: TZ, from: detect_tz }
+
+# ── Install ──────────────────────────────────────────────────────────────────
+install:
+  native:
+    supported: true
+    method: apt-repo
+    key: https://advplyr.github.io/audiobookshelf-ppa/KEY.gpg
+    # Flat repository: the suite is "./" and there is no component field.
+    list: "deb [signed-by=%KEY%] https://advplyr.github.io/audiobookshelf-ppa ./"
+    packages: [audiobookshelf]
+    service: audiobookshelf
+    user: audiobookshelf        # created by the package
+    data_dirs:
+      config:   /usr/share/audiobookshelf
+      metadata: /usr/share/audiobookshelf/metadata
+    post_install_cmd:
+      # The package does not depend on ffmpeg but needs it to probe and merge
+      # audio files; without these two lines the UI reports every book as 0:00.
+      - "apt-get install -y -qq --no-install-recommends ffmpeg"
+      - "grep -q FFMPEG_PATH /etc/default/audiobookshelf || printf 'FFMPEG_PATH=/usr/bin/ffmpeg\nFFPROBE_PATH=/usr/bin/ffprobe\n' >> /etc/default/audiobookshelf"
+      - "usermod -aG %MEDIA_GROUP% audiobookshelf"
+
+    # The package's postinst creates the audiobookshelf user and group and its
+    # postrm removes neither, so a purge left `+ groups: audiobookshelf` behind.
+    # Only on purge: a plain uninstall keeps the data, and the account that owns
+    # it has to stay with it.
+    purge_cmd:
+      - "getent passwd audiobookshelf >/dev/null && userdel audiobookshelf || true"
+      - "getent group audiobookshelf >/dev/null && groupdel audiobookshelf || true"
+
+  compose:
+    image: ghcr.io/advplyr/audiobookshelf:latest
+
+# ── Lifecycle ────────────────────────────────────────────────────────────────
+health:
+  type: http
+  path: /healthcheck
+  port_var: ABS_PORT
+  expect_status: 200
+  timeout: 90
+
+first_login: >-
+  Open the web UI and create the root account - the first account you make is the administrator.
+  There is no default password.
+
+post_install:
+  - "Add a library pointing at /media/Audiobooks, and a second one at /media/Podcasts if you want them separate."
+  - "Install the Audiobookshelf app on your phone and sign in with the server address shown above."
+  - "Settings > Backups - it keeps its own scheduled backups under /metadata, which is worth including in yours."
+
+uninstall:
+  keep:  "Removes Audiobookshelf and leaves its database, users and listening progress in place."
+  purge: "Removes Audiobookshelf and deletes its database, users, progress and cached covers. Your audio files are never touched."
+  safe:  "Nothing else in the catalog depends on Audiobookshelf."
+
+backup:
+  paths: [config, metadata]
+
+status: beta
+tested:
+  linux: { date: 2026-12-21, modes: [native], result: pass }
+  proxmox: null
+  truenas: null
